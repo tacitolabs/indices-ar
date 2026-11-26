@@ -1022,7 +1022,8 @@ def opcion(nombre: str, defecto: str) -> str:
 
 
 def servir_http() -> None:
-    """Streamable HTTP sin estado, con respuesta JSON, en /mcp. Activa la caché y el límite de remoto.py.
+    """Streamable HTTP sin estado, con respuesta JSON, en /mcp. Activa la caché y el límite de remoto.py
+    y sirve la página de instalación en la raíz.
 
     Con --host 127.0.0.1 (por defecto) el SDK valida el Host contra localhost (protección contra
     DNS rebinding). Detrás de un proxy o de Lambda se usa --host 0.0.0.0: ahí el Host es el del
@@ -1034,6 +1035,7 @@ def servir_http() -> None:
     remoto.cargar_token_desde_ssm()
     _capa = remoto.crear_capa()
     servidor.middleware.append(_capa)
+    remoto.registrar_pagina(servidor)
     servidor.run(
         transport="streamable-http",
         host=opcion("--host", os.environ.get("HOST", "127.0.0.1")),

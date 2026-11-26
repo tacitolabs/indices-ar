@@ -293,3 +293,46 @@ def test_backend_dynamodb_no_guarda_lo_que_no_entra():
     enorme = [os.urandom(200).hex() for _ in range(3000)]  # ~1,2 MB, no comprime
     asyncio.run(d.guardar("c#grande", enorme, 60))
     assert "c#grande" not in cliente.items
+
+
+# --------------------------------------------------------------------------- página de instalación
+
+
+def test_pagina_de_instalacion_sin_marcas_y_con_el_enlace_de_claude(monkeypatch):
+    monkeypatch.delenv("INDICES_AR_URL_PUBLICA", raising=False)
+    pagina = remoto.pagina_instalar()
+    assert "__" not in pagina
+    enlace = (
+        "https://claude.ai/customize/connectors?modal=add-custom-connector"
+        "&amp;connectorName=Indices%20AR&amp;connectorUrl=https%3A%2F%2Findices.mauriciogiliberto.com%2Fmcp"
+    )
+    assert f'href="{enlace}"' in pagina
+    assert "claude mcp add --transport http indices-ar https://indices.mauriciogiliberto.com/mcp" in pagina
+
+
+def test_pagina_de_instalacion_toma_la_direccion_publica_del_entorno(monkeypatch):
+    monkeypatch.setenv("INDICES_AR_URL_PUBLICA", "https://datos.ejemplo.ar/")
+    pagina = remoto.pagina_instalar()
+    assert "connectorUrl=https%3A%2F%2Fdatos.ejemplo.ar%2Fmcp" in pagina
+    assert '<link rel="canonical" href="https://datos.ejemplo.ar/">' in pagina
+    assert "mauriciogiliberto.com/mcp" not in pagina
+
+
+def test_la_direccion_publica_se_escapa(monkeypatch):
+    monkeypatch.setenv("INDICES_AR_URL_PUBLICA", 'https://x.ar/"><script>alert(1)</script>')
+    assert "<script>alert(1)" not in remoto.pagina_instalar()
+
+
+def test_la_raiz_sirve_la_pagina_y_no_pasa_por_la_capa(monkeypatch):
+    from mcp.server.mcpserver import MCPServer
+
+    monkeypatch.delenv("INDICES_AR_URL_PUBLICA", raising=False)
+    nuevo = MCPServer("prueba")
+    remoto.registrar_pagina(nuevo)
+    (ruta,) = [r for r in nuevo._custom_starlette_routes if r.path == "/"]
+    assert "GET" in ruta.methods and "POST" not in ruta.methods
+    respuesta = asyncio.run(ruta.endpoint(None))
+    assert respuesta.status_code == 200
+    assert respuesta.headers["content-type"].startswith("text/html")
+    assert "frame-ancestors 'none'" in respuesta.headers["content-security-policy"]
+    assert "Agregar a Claude" in respuesta.body.decode("utf-8")
