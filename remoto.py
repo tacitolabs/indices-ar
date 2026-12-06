@@ -374,7 +374,7 @@ def crear_capa() -> Capa:
 # así que no se deduce del pedido: se configura con INDICES_AR_URL_PUBLICA.
 URL_PUBLICA_POR_DEFECTO = "https://indices.mauriciogiliberto.com"
 NOMBRE_CONECTOR = "Indices AR"
-REPOSITORIO = "https://github.com/magiliberto/indices-ar"
+REPOSITORIO = "https://github.com/tacitolabs/indices-ar"
 
 CABECERAS_PAGINA = {
     "Cache-Control": "public, max-age=300",
@@ -588,7 +588,7 @@ body{margin:0}
 
 <footer class="iar-pie">
 <p>Fuente de los datos: INDEC, Catálogo API-INDEC (en fase beta), y BCRA, API de Estadísticas Monetarias.</p>
-<p>Índices AR no es un producto oficial del INDEC ni del BCRA. Es código abierto con licencia MIT: <a href="__REPOSITORIO__">github.com/magiliberto/indices-ar</a>.</p>
+<p>Índices AR no es un producto oficial del INDEC ni del BCRA. Es código abierto con licencia MIT: <a href="__REPOSITORIO__">github.com/tacitolabs/indices-ar</a>.</p>
 <p class="iar-firma">Lo hizo y lo mantiene <a href="https://mauriciogiliberto.com">Mauricio Giliberto</a>.</p>
 </footer>
 </div>
