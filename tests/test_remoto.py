@@ -304,10 +304,10 @@ def test_pagina_de_instalacion_sin_marcas_y_con_el_enlace_de_claude(monkeypatch)
     assert "__" not in pagina
     enlace = (
         "https://claude.ai/customize/connectors?modal=add-custom-connector"
-        "&amp;connectorName=Indices%20AR&amp;connectorUrl=https%3A%2F%2Findices.mauriciogiliberto.com%2Fmcp"
+        "&amp;connectorName=Indices%20AR&amp;connectorUrl=https%3A%2F%2Findices.tacitolabs.com%2Fmcp"
     )
     assert f'href="{enlace}"' in pagina
-    assert "claude mcp add --transport http indices-ar https://indices.mauriciogiliberto.com/mcp" in pagina
+    assert "claude mcp add --transport http indices-ar https://indices.tacitolabs.com/mcp" in pagina
 
 
 def test_pagina_de_instalacion_toma_la_direccion_publica_del_entorno(monkeypatch):
@@ -315,7 +315,7 @@ def test_pagina_de_instalacion_toma_la_direccion_publica_del_entorno(monkeypatch
     pagina = remoto.pagina_instalar()
     assert "connectorUrl=https%3A%2F%2Fdatos.ejemplo.ar%2Fmcp" in pagina
     assert '<link rel="canonical" href="https://datos.ejemplo.ar/">' in pagina
-    assert "mauriciogiliberto.com/mcp" not in pagina
+    assert "tacitolabs.com/mcp" not in pagina
 
 
 def test_la_direccion_publica_se_escapa(monkeypatch):

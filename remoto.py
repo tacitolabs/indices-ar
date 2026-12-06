@@ -372,7 +372,7 @@ def crear_capa() -> Capa:
 
 # Dirección pública del servicio. Detrás de CloudFront el Host que llega es el de la Function URL,
 # así que no se deduce del pedido: se configura con INDICES_AR_URL_PUBLICA.
-URL_PUBLICA_POR_DEFECTO = "https://indices.mauriciogiliberto.com"
+URL_PUBLICA_POR_DEFECTO = "https://indices.tacitolabs.com"
 NOMBRE_CONECTOR = "Indices AR"
 REPOSITORIO = "https://github.com/tacitolabs/indices-ar"
 
