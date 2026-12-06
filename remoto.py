@@ -13,6 +13,8 @@ comporta como siempre.
 - Registros: una línea JSON por llamada a una herramienta, a stderr. Nunca guarda el texto de
   la consulta, la IP ni el token. La IP sólo vive, resumida con un hash, en la clave del
   contador del minuto.
+- Página de instalación en la raíz (GET /): un botón que abre Claude con el conector cargado
+  y, en el teléfono, la forma de mandarse el link para hacerlo desde la computadora.
 """
 from __future__ import annotations
 
@@ -20,10 +22,12 @@ import asyncio
 import contextvars
 import hashlib
 import hmac
+import html
 import json
 import os
 import sys
 import time
+import urllib.parse
 import zlib
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -362,3 +366,260 @@ def crear_capa() -> Capa:
     else:
         raise SystemExit(f"INDICES_AR_CACHE no reconocido: {backend_nombre}. Opciones: memoria, dynamodb.")
     return Capa(backend, Limites.desde_entorno())
+
+
+# --------------------------------------------------------------------------- página de instalación
+
+# Dirección pública del servicio. Detrás de CloudFront el Host que llega es el de la Function URL,
+# así que no se deduce del pedido: se configura con INDICES_AR_URL_PUBLICA.
+URL_PUBLICA_POR_DEFECTO = "https://indices.tacitolabs.com"
+NOMBRE_CONECTOR = "Indices AR"
+REPOSITORIO = "https://github.com/tacitolabs/indices-ar"
+
+CABECERAS_PAGINA = {
+    "Cache-Control": "public, max-age=300",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+}
+
+
+def url_publica() -> str:
+    return (os.environ.get("INDICES_AR_URL_PUBLICA", "").strip() or URL_PUBLICA_POR_DEFECTO).rstrip("/")
+
+
+def enlace_de_instalacion(url_mcp: str) -> str:
+    """Link de Claude que abre el diálogo «agregar conector personalizado» con nombre y dirección cargados.
+    Claude sólo precarga el formulario: quien lo abre confirma."""
+    datos = {"modal": "add-custom-connector", "connectorName": NOMBRE_CONECTOR, "connectorUrl": url_mcp}
+    return "https://claude.ai/customize/connectors?" + urllib.parse.urlencode(datos, quote_via=urllib.parse.quote)
+
+
+def pagina_instalar(base: str | None = None) -> str:
+    base = (base or url_publica()).rstrip("/")
+    url_mcp = f"{base}/mcp"
+    url_pagina = f"{base}/"
+    correo = "mailto:?" + urllib.parse.urlencode(
+        {
+            "subject": "Agregar Índices AR a Claude",
+            "body": f"Abrí este link desde la computadora para agregar Índices AR a Claude:\n\n{url_pagina}\n",
+        },
+        quote_via=urllib.parse.quote,
+    )
+    valores = {
+        "__URL_PAGINA__": url_pagina,
+        "__URL_MCP__": url_mcp,
+        "__ENLACE__": enlace_de_instalacion(url_mcp),
+        "__CORREO__": correo,
+        "__NOMBRE__": NOMBRE_CONECTOR,
+        "__REPOSITORIO__": REPOSITORIO,
+        "__CLAUDE_CODE__": f"claude mcp add --transport http indices-ar {url_mcp}",
+    }
+    salida = PAGINA
+    for marca, valor in valores.items():
+        salida = salida.replace(marca, html.escape(valor, quote=True))
+    return salida
+
+
+def registrar_pagina(servidor: Any) -> None:
+    """Cuelga la página de instalación en la raíz del servidor HTTP. No pasa por la capa: no consume el límite."""
+    from starlette.requests import Request
+    from starlette.responses import HTMLResponse
+
+    @servidor.custom_route("/", methods=["GET"], include_in_schema=False)
+    async def _pagina(pedido: Request) -> HTMLResponse:
+        return HTMLResponse(pagina_instalar(), headers=CABECERAS_PAGINA)
+
+
+PAGINA = r"""<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Índices AR: datos del INDEC y del BCRA en Claude</title>
+<meta name="description" content="Conector para consultar desde Claude los datos oficiales del INDEC y del Banco Central, con período, unidad y fuente. Se agrega con un clic, sin cuenta ni clave.">
+<link rel="canonical" href="__URL_PAGINA__">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__URL_PAGINA__">
+<meta property="og:title" content="Índices AR">
+<meta property="og:description" content="Los datos oficiales del INDEC y del Banco Central, para consultarlos desde Claude.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23121212'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
+<style>
+/* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
+   Fuentes del sistema: la página no pide nada a otros servidores. */
+:root{--fondo:#f7f7f7;--superficie:#ececec;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;
+--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+--esp-1:4px;--esp-2:8px;--esp-3:12px;--esp-4:16px;--esp-6:24px;--esp-8:32px;--esp-12:48px;--esp-16:64px;
+--radio-pildora:999px;--filete-fino:1px;--filete-fuerte:1.5px;--barra-titulo:8px}
+@media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212}}
+html{-webkit-text-size-adjust:100%}
+body{margin:0}
+.iar{background:var(--fondo);color:var(--tinta);font-family:var(--font-sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.iar,.iar *{box-sizing:border-box}
+.iar :where(h1,h2,h3,p,dl,dd,dt,figure,ol,ul,table,pre){margin:0;padding:0}
+.iar :where(ol,ul){list-style:none}
+.iar :where(a){color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.iar :focus-visible{outline:2px solid var(--tinta);outline-offset:2px}
+
+.titulo-xl{font-size:100px;line-height:.92;font-weight:800;letter-spacing:-.045em}
+.titulo-s{font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em}
+.bajada{font-size:23px;line-height:1.35;font-weight:500}
+.cuerpo{font-size:16px;line-height:1.5;font-weight:400}
+
+.iar-logo{display:inline-flex;align-items:center;gap:.5em;font-weight:800;font-size:19px;letter-spacing:-.03em;line-height:1;color:var(--tinta);text-decoration:none}
+.iar-ico{width:1.25em;height:1.25em;flex:none}
+.iar-ico .f{fill:var(--tinta)}.iar-ico .g{fill:var(--sobre-tinta)}.iar-ico .a{stroke:var(--sobre-tinta)}
+.iar-barra::before{content:"";display:block;width:64px;height:var(--barra-titulo);background:var(--tinta);margin-bottom:var(--esp-6)}
+
+.iar-boton{display:inline-flex;align-items:center;justify-content:center;gap:var(--esp-2);font:inherit;font-weight:600;font-size:16px;line-height:1;color:var(--sobre-tinta);background:var(--tinta);border:var(--filete-fuerte) solid var(--tinta);border-radius:var(--radio-pildora);padding:14px 26px;cursor:pointer;text-decoration:none}
+.iar-boton:hover{background:var(--tinta-2);border-color:var(--tinta-2)}
+.iar-boton--secundario{background:transparent;color:var(--tinta)}
+.iar-boton--secundario:hover{background:var(--superficie);border-color:var(--tinta)}
+.iar-boton--chico{font-size:13px;padding:6px 12px;border-width:1px}
+.iar-boton-nota{font-size:13px;line-height:1.4;color:var(--tinta-3);margin-top:var(--esp-3);max-width:36em}
+
+.iar-pasos{counter-reset:paso;border-top:var(--filete-fuerte) solid var(--tinta)}
+.iar-pasos li{counter-increment:paso;position:relative;padding:var(--esp-3) 0 var(--esp-3) 2.2em;border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-pasos li::before{content:counter(paso);position:absolute;left:0;font-weight:800;font-variant-numeric:tabular-nums}
+
+.iar-filas{border-top:var(--filete-fuerte) solid var(--tinta)}
+.iar-filas > *{padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-filas--prompts > *{font-family:var(--font-mono);font-size:13.5px;line-height:1.55}
+.iar-campos{border-top:var(--filete-fuerte) solid var(--tinta)}
+.iar-campo{display:grid;grid-template-columns:9em minmax(0,1fr) auto;gap:var(--esp-4);align-items:baseline;padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-campo dt{font-size:14px;color:var(--tinta-3)}
+.iar-campo code{font-family:var(--font-mono);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+
+.iar-pie{border-top:var(--filete-fuerte) solid var(--tinta);padding-top:var(--esp-4);display:flex;flex-direction:column;gap:var(--esp-2);font-size:12.5px;line-height:1.45;color:var(--tinta-3)}
+.iar-firma{color:var(--tinta-2)}
+
+.iar-pagina{max-width:1080px;margin:0 auto;padding:var(--esp-12) var(--esp-16) var(--esp-16)}
+.iar-portada{padding:var(--esp-16) 0 var(--esp-8)}
+.iar-portada .bajada{margin-top:var(--esp-6);max-width:27em}
+.iar-portada-accion{margin-top:var(--esp-8);display:flex;flex-wrap:wrap;gap:var(--esp-3)}
+.iar-portada-telefono{margin-top:var(--esp-8)}
+.iar-portada-telefono .cuerpo{margin-top:var(--esp-2);color:var(--tinta-2);max-width:32em}
+.iar-portada-telefono .iar-portada-accion{margin-top:var(--esp-6)}
+.iar-seccion{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--esp-8);margin-top:var(--esp-12)}
+.iar-seccion > :first-child{padding-top:var(--esp-3);border-top:var(--filete-fuerte) solid var(--tinta)}
+.iar-seccion-intro{font-size:14px;color:var(--tinta-2);margin-top:var(--esp-2);line-height:1.45}
+.iar-pagina .iar-pie{margin-top:var(--esp-16)}
+.compu .para-movil,.movil .para-compu{display:none}
+@media (max-width:640px){
+ .iar-pagina{padding:var(--esp-6) var(--esp-6) var(--esp-12)}
+ .iar-portada{padding:var(--esp-12) 0 var(--esp-4)}
+ .iar-portada .titulo-xl{font-size:56px;line-height:1;letter-spacing:-.035em}
+ .iar-portada .bajada{font-size:19px}
+ .iar-seccion{grid-template-columns:minmax(0,1fr);gap:var(--esp-3);margin-top:var(--esp-12)}
+ .iar-seccion > :first-child{border-top:0;padding-top:0}
+ .iar-campo{grid-template-columns:minmax(0,1fr) auto;gap:2px var(--esp-4)}
+ .iar-campo dt{grid-column:1 / -1}
+}
+</style>
+</head>
+<body class="iar">
+<div class="iar-pagina">
+<header><span class="iar-logo"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</span></header>
+<main>
+<section class="iar-portada">
+<h1 class="titulo-xl iar-barra">Índices AR</h1>
+<p class="bajada">Los datos oficiales del INDEC y del Banco Central, para consultarlos desde Claude con período, unidad y fuente.</p>
+<div class="para-compu">
+<div class="iar-portada-accion"><a class="iar-boton" href="__ENLACE__">Agregar a Claude</a></div>
+<p class="iar-boton-nota">Se abre Claude con el nombre y la dirección ya cargados. Confirmás y queda agregado. No pide cuenta ni clave.</p>
+</div>
+<div class="iar-portada-telefono para-movil">
+<h2 class="titulo-s">En el teléfono se agrega desde la computadora</h2>
+<p class="cuerpo">Es una sola vez. Después queda en tu cuenta de Claude y lo usás también desde la app del teléfono.</p>
+<div class="iar-portada-accion"><a class="iar-boton" id="mandar" href="__CORREO__">Mandarme el link</a><button class="iar-boton iar-boton--secundario" type="button" data-copia="__URL_PAGINA__">Copiar el link</button></div>
+</div>
+</section>
+
+<section class="iar-seccion">
+<h2 class="titulo-s">Cómo sigue</h2>
+<ol class="iar-pasos">
+<li>En la computadora, hacé clic en «Agregar a Claude» y confirmá en la ventana que se abre.</li>
+<li>En el chat donde lo quieras usar, prendelo desde el menú <b>+</b>.</li>
+<li>Preguntá como le preguntarías a alguien. La respuesta llega con el período, la unidad y la fuente.</li>
+</ol>
+</section>
+
+<section class="iar-seccion">
+<h2 class="titulo-s">Para probarlo</h2>
+<ul class="iar-filas iar-filas--prompts">
+<li>«¿Cuánto fue la inflación del último mes y cuánto acumula en el año?»</li>
+<li>«Actualizá por IPC un alquiler de $&nbsp;850.000 que arrancó en marzo.»</li>
+<li>«¿Cómo viene el índice de salarios frente a la inflación en los últimos doce meses?»</li>
+<li>«¿Cuánto varió el CER en los últimos treinta días?»</li>
+<li>«¿Cuál fue el tipo de cambio mayorista promedio de cada mes de este año?»</li>
+</ul>
+</section>
+
+<section class="iar-seccion">
+<h2 class="titulo-s">Qué conviene saber</h2>
+<ul class="iar-filas">
+<li>Es de solo lectura: consulta el Catálogo API-INDEC y la API de Estadísticas Monetarias del BCRA.</li>
+<li>Si la búsqueda web está activa, para datos de noticia como la inflación del mes Claude a veces responde con la prensa. Para el dato oficial, pedile que use Índices AR.</li>
+<li>Es un servicio compartido con límite de uso. Cuando se pasa, avisa y vuelve a responder al minuto. Un dato recién publicado puede tardar hasta una hora en aparecer.</li>
+<li>El servidor no guarda tus preguntas.</li>
+<li>El plan gratuito de Claude permite un solo conector personalizado.</li>
+<li>Puede dejar de estar disponible sin aviso. Para uso intensivo, instalalo con tu propio token del INDEC: las instrucciones están en <a href="__REPOSITORIO__">el repositorio</a>.</li>
+</ul>
+</section>
+
+<section class="iar-seccion">
+<div>
+<h2 class="titulo-s">Agregarlo a mano</h2>
+<p class="iar-seccion-intro">Si el botón no abre la ventana, en Claude elegí agregar un conector personalizado y cargá estos datos.</p>
+</div>
+<dl class="iar-campos">
+<div class="iar-campo"><dt>Nombre</dt><dd>__NOMBRE__</dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__NOMBRE__">Copiar</button></dd></div>
+<div class="iar-campo"><dt>Dirección</dt><dd><code>__URL_MCP__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__URL_MCP__">Copiar</button></dd></div>
+<div class="iar-campo"><dt>Inicio de sesión</dt><dd>Ninguno</dd><dd></dd></div>
+<div class="iar-campo"><dt>En Claude Code</dt><dd><code>__CLAUDE_CODE__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__CLAUDE_CODE__">Copiar</button></dd></div>
+</dl>
+</section>
+</main>
+
+<footer class="iar-pie">
+<p>Fuente de los datos: INDEC, Catálogo API-INDEC (en fase beta), y BCRA, API de Estadísticas Monetarias.</p>
+<p>Índices AR no es un producto oficial del INDEC ni del BCRA. Es código abierto con licencia MIT: <a href="__REPOSITORIO__">github.com/tacitolabs/indices-ar</a>.</p>
+<p class="iar-firma">Lo hizo y lo mantiene <a href="https://mauriciogiliberto.com">Mauricio Giliberto</a>.</p>
+</footer>
+</div>
+<script>
+(function(){
+  var d=document, ua=navigator.userAgent||'';
+  var movil=(navigator.userAgentData&&navigator.userAgentData.mobile)||/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua);
+  d.documentElement.classList.add(movil?'movil':'compu');
+  var pagina=d.querySelector('link[rel=canonical]').href;
+  function avisar(b,texto){var antes=b.textContent;b.textContent=texto;setTimeout(function(){b.textContent=antes},1600)}
+  function copiar(texto,b){
+    function listo(){avisar(b,'Copiado')}
+    function aLaVieja(){
+      var t=d.createElement('textarea');t.value=texto;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';
+      d.body.appendChild(t);t.select();
+      try{d.execCommand('copy');listo()}catch(e){avisar(b,'No se pudo')}
+      d.body.removeChild(t);
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(texto).then(listo,aLaVieja)}else{aLaVieja()}
+  }
+  d.addEventListener('click',function(e){
+    var b=e.target.closest('[data-copia]');
+    if(b){copiar(b.getAttribute('data-copia'),b);return}
+    var m=e.target.closest('#mandar');
+    if(m&&navigator.share){
+      e.preventDefault();
+      navigator.share({title:'Índices AR',text:'Índices AR: datos del INDEC y del BCRA en Claude. Se agrega desde la computadora.',url:pagina}).catch(function(){});
+    }
+  });
+})();
+</script>
+</body>
+</html>
+"""

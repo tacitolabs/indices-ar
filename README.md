@@ -84,6 +84,8 @@ Cada llamada deja una línea JSON en la salida de errores con la herramienta, el
 
 Con `--host 127.0.0.1` (el valor por defecto) el servidor sólo acepta pedidos dirigidos a `localhost`. Detrás de un proxy o de un servicio en la nube hay que usar `--host 0.0.0.0`.
 
+En la raíz (`/`) el servidor muestra una página de instalación. En la computadora tiene un botón «Agregar a Claude», que abre Claude con el nombre y la dirección del conector ya cargados para confirmar. En el teléfono ofrece mandarse el link para hacerlo desde la computadora, porque el link de Claude abre la web y no la app. La página arma sus links con la dirección pública del servicio, que se indica con `INDICES_AR_URL_PUBLICA` (por ejemplo `https://tu-dominio`). No consume el límite de uso.
+
 ## Preguntas para probar
 
 - ¿Cuánto fue la inflación de octubre de 2026 a nivel nacional y en la Patagonia?
