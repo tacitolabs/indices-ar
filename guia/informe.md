@@ -13,7 +13,7 @@ Oraciones de 15 a 20 palabras, una idea por párrafo. Contá solo las subas y ba
 
 ## Ejemplo armado
 
-Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. Las de una pieza real salen de una consulta nueva. Es el esqueleto en texto; el HTML usa los tokens de arriba, `h1` en 36 px y 800, títulos de sección en 20 px y 700 con `filete-fuerte` arriba.
+Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. Las de una pieza real salen de una consulta nueva. Es el esqueleto en texto; el HTML usa los tokens de arriba, barra de título en `serie-principal`, `h1` en 36 px y 800, títulos de sección en 20 px y 700 con `filete-fuerte` arriba.
 
 ```text
 [barra de título]
@@ -24,11 +24,11 @@ Puntos principales
 - El IPC nacional registró en octubre de 2026 una variación de 2,2% respecto de septiembre.
 - La variación mensual subió 0,3 pp: en septiembre había sido de 1,9%.
 - En los últimos doce meses, los precios subieron 33,1%; desde diciembre de 2025, 26,3%.
-- Tres de las doce divisiones subieron más que el nivel general.
+- Vivienda fue la división de mayor aumento, con 4,2%: casi el doble que el nivel general.
 
-Tres de las doce divisiones subieron más que el nivel general
+Vivienda subió casi el doble que el nivel general
 El gráfico ordena las doce divisiones por su variación mensual y marca el nivel general.
-[gráfico de barras horizontales: Vivienda 4,2; Recreación y cultura 3,3; Bienes y servicios varios 2,3; nivel general 2,2 en comparacion; el resto en referencia]
+[gráfico de barras horizontales: Vivienda 4,2 en serie-principal; nivel general 2,2 en comparacion; el resto en referencia]
 
 Glosario
 IPC: índice de precios al consumidor. Variación interanual: respecto del mismo mes del año anterior.

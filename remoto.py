@@ -447,16 +447,16 @@ PAGINA = r"""<!doctype html>
 <meta property="og:url" content="__URL_PAGINA__">
 <meta property="og:title" content="Índices AR">
 <meta property="og:description" content="Los datos oficiales del INDEC y del Banco Central, para consultarlos desde Claude.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23121212'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23c93a17'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
 <style>
 /* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
    Fuentes del sistema: la página no pide nada a otros servidores. */
-:root{--fondo:#f7f7f7;--superficie:#ececec;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;
+:root{--fondo:#f7f7f7;--superficie:#ececec;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;--serie-principal:#c93a17;
 --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 --esp-1:4px;--esp-2:8px;--esp-3:12px;--esp-4:16px;--esp-6:24px;--esp-8:32px;--esp-12:48px;--esp-16:64px;
 --radio-pildora:999px;--filete-fino:1px;--filete-fuerte:1.5px;--barra-titulo:8px}
-@media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212}}
+@media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212;--serie-principal:#ff7a52}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0}
 .iar{background:var(--fondo);color:var(--tinta);font-family:var(--font-sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -473,8 +473,8 @@ body{margin:0}
 
 .iar-logo{display:inline-flex;align-items:center;gap:.5em;font-weight:800;font-size:19px;letter-spacing:-.03em;line-height:1;color:var(--tinta);text-decoration:none}
 .iar-ico{width:1.25em;height:1.25em;flex:none}
-.iar-ico .f{fill:var(--tinta)}.iar-ico .g{fill:var(--sobre-tinta)}.iar-ico .a{stroke:var(--sobre-tinta)}
-.iar-barra::before{content:"";display:block;width:64px;height:var(--barra-titulo);background:var(--tinta);margin-bottom:var(--esp-6)}
+.iar-ico .f{fill:var(--serie-principal)}.iar-ico .g{fill:var(--sobre-tinta)}.iar-ico .a{stroke:var(--sobre-tinta)}
+.iar-barra::before{content:"";display:block;width:64px;height:var(--barra-titulo);background:var(--serie-principal);margin-bottom:var(--esp-6)}
 
 .iar-boton{display:inline-flex;align-items:center;justify-content:center;gap:var(--esp-2);font:inherit;font-weight:600;font-size:16px;line-height:1;color:var(--sobre-tinta);background:var(--tinta);border:var(--filete-fuerte) solid var(--tinta);border-radius:var(--radio-pildora);padding:14px 26px;cursor:pointer;text-decoration:none}
 .iar-boton:hover{background:var(--tinta-2);border-color:var(--tinta-2)}
