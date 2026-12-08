@@ -375,6 +375,8 @@ def crear_capa() -> Capa:
 URL_PUBLICA_POR_DEFECTO = "https://indices.tacitolabs.com"
 NOMBRE_CONECTOR = "Indices AR"
 REPOSITORIO = "https://github.com/tacitolabs/indices-ar"
+# El mismo link que server.LINK_SISTEMA_DE_DISENO (un test lo compara). Se repite porque server importa este módulo.
+LINK_SISTEMA_DE_DISENO = "https://claude.ai/artifact/Tjtb4WZPs1uCiiDdZPbsPc"
 
 CABECERAS_PAGINA = {
     "Cache-Control": "public, max-age=300",
@@ -416,6 +418,7 @@ def pagina_instalar(base: str | None = None) -> str:
         "__CORREO__": correo,
         "__NOMBRE__": NOMBRE_CONECTOR,
         "__REPOSITORIO__": REPOSITORIO,
+        "__SISTEMA__": LINK_SISTEMA_DE_DISENO,
         "__CLAUDE_CODE__": f"claude mcp add --transport http indices-ar {url_mcp}",
     }
     salida = PAGINA
@@ -441,84 +444,173 @@ PAGINA = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Índices AR: datos del INDEC y del BCRA en Claude</title>
-<meta name="description" content="Conector para consultar desde Claude los datos oficiales del INDEC y del Banco Central, con período, unidad y fuente. Se agrega con un clic, sin cuenta ni clave.">
+<meta name="description" content="Conector para consultar desde Claude los datos del INDEC y del Banco Central, con período, unidad y fuente. Se agrega con un clic, sin cuenta ni clave.">
 <link rel="canonical" href="__URL_PAGINA__">
 <meta property="og:type" content="website">
 <meta property="og:url" content="__URL_PAGINA__">
 <meta property="og:title" content="Índices AR">
-<meta property="og:description" content="Los datos oficiales del INDEC y del Banco Central, para consultarlos desde Claude.">
+<meta property="og:description" content="Consultá los datos del INDEC y del Banco Central desde Claude.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23c93a17'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
 <style>
 /* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
    Fuentes del sistema: la página no pide nada a otros servidores. */
-:root{--fondo:#f7f7f7;--superficie:#ececec;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;--serie-principal:#c93a17;
+:root{--fondo:#f7f7f7;--superficie:#ececec;--hoja:#ffffff;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;
+--serie-principal:#c93a17;--comparacion:#1d4f91;--referencia:#8a8a8a;--tacito:#2c6663;
 --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 --esp-1:4px;--esp-2:8px;--esp-3:12px;--esp-4:16px;--esp-6:24px;--esp-8:32px;--esp-12:48px;--esp-16:64px;
---radio-pildora:999px;--filete-fino:1px;--filete-fuerte:1.5px;--barra-titulo:8px}
-@media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212;--serie-principal:#ff7a52}}
+--radio-pildora:999px;--radio-globo:14px;--filete-fino:1px;--filete-fuerte:1.5px;--barra-titulo:8px}
+@media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--hoja:#181818;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212;
+--serie-principal:#ff7a52;--comparacion:#9aa5ff;--referencia:#8c8c8c;--tacito:#7fc0b7}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0}
 .iar{background:var(--fondo);color:var(--tinta);font-family:var(--font-sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .iar,.iar *{box-sizing:border-box}
-.iar :where(h1,h2,h3,p,dl,dd,dt,figure,ol,ul,table,pre){margin:0;padding:0}
+.iar :where(h1,h2,h3,p,dl,dd,dt,figure,figcaption,ol,ul,table,pre,blockquote){margin:0;padding:0}
 .iar :where(ol,ul){list-style:none}
 .iar :where(a){color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .iar :focus-visible{outline:2px solid var(--tinta);outline-offset:2px}
 
-.titulo-xl{font-size:100px;line-height:.92;font-weight:800;letter-spacing:-.045em}
+.titulo-l{font-size:60px;line-height:1.02;font-weight:800;letter-spacing:-.04em;text-wrap:balance}
+.titulo-m{font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
 .titulo-s{font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em}
-.bajada{font-size:23px;line-height:1.35;font-weight:500}
 .cuerpo{font-size:16px;line-height:1.5;font-weight:400}
+.rotulo{font-size:12px;line-height:1.3;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)}
 
 .iar-logo{display:inline-flex;align-items:center;gap:.5em;font-weight:800;font-size:19px;letter-spacing:-.03em;line-height:1;color:var(--tinta);text-decoration:none}
 .iar-ico{width:1.25em;height:1.25em;flex:none}
 .iar-ico .f{fill:var(--serie-principal)}.iar-ico .g{fill:var(--sobre-tinta)}.iar-ico .a{stroke:var(--sobre-tinta)}
 .iar-barra::before{content:"";display:block;width:64px;height:var(--barra-titulo);background:var(--serie-principal);margin-bottom:var(--esp-6)}
 
-.iar-boton{display:inline-flex;align-items:center;justify-content:center;gap:var(--esp-2);font:inherit;font-weight:600;font-size:16px;line-height:1;color:var(--sobre-tinta);background:var(--tinta);border:var(--filete-fuerte) solid var(--tinta);border-radius:var(--radio-pildora);padding:14px 26px;cursor:pointer;text-decoration:none}
+.iar-boton{display:inline-flex;align-items:center;justify-content:center;gap:var(--esp-2);font:inherit;font-weight:600;font-size:17px;line-height:1;color:var(--sobre-tinta);background:var(--tinta);border:var(--filete-fuerte) solid var(--tinta);border-radius:var(--radio-pildora);padding:16px 30px;cursor:pointer;text-decoration:none}
 .iar-boton:hover{background:var(--tinta-2);border-color:var(--tinta-2)}
 .iar-boton--secundario{background:transparent;color:var(--tinta)}
 .iar-boton--secundario:hover{background:var(--superficie);border-color:var(--tinta)}
 .iar-boton--chico{font-size:13px;padding:6px 12px;border-width:1px}
-.iar-boton-nota{font-size:13px;line-height:1.4;color:var(--tinta-3);margin-top:var(--esp-3);max-width:36em}
+.iar-boton--flecha{width:40px;height:40px;padding:0;font-size:18px}
+.iar-boton-nota{font-size:15px;line-height:1.4;color:var(--tinta-2);margin-top:var(--esp-3)}
 
-.iar-pasos{counter-reset:paso;border-top:var(--filete-fuerte) solid var(--tinta)}
-.iar-pasos li{counter-increment:paso;position:relative;padding:var(--esp-3) 0 var(--esp-3) 2.2em;border-bottom:var(--filete-fino) solid var(--filete)}
-.iar-pasos li::before{content:counter(paso);position:absolute;left:0;font-weight:800;font-variant-numeric:tabular-nums}
+/* Pedido: lo que la persona le escribe a Claude */
+.iar-pedido{background:var(--superficie);border-radius:var(--radio-globo) var(--radio-globo) var(--radio-globo) 4px;padding:var(--esp-4) var(--esp-4) var(--esp-4);display:flex;flex-direction:column;gap:6px}
+.iar-pedido p{font-size:17px;line-height:1.4;font-weight:500;color:var(--tinta)}
 
-.iar-filas{border-top:var(--filete-fuerte) solid var(--tinta)}
-.iar-filas > *{padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
-.iar-filas--prompts > *{font-family:var(--font-mono);font-size:13.5px;line-height:1.55}
-.iar-campos{border-top:var(--filete-fuerte) solid var(--tinta)}
-.iar-campo{display:grid;grid-template-columns:9em minmax(0,1fr) auto;gap:var(--esp-4);align-items:baseline;padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
+/* Hoja: el resultado que devuelve Claude */
+.iar-hoja{background:var(--hoja);border:var(--filete-fino) solid var(--filete);border-radius:6px;padding:var(--esp-6);font-variant-numeric:tabular-nums lining-nums}
+.iar-hoja-pie{font-size:11.5px;line-height:1.4;color:var(--tinta-3);border-top:var(--filete-fino) solid var(--filete);padding-top:var(--esp-2);margin-top:var(--esp-4)}
+
+/* Informe corto, versión compacta */
+.ic .iar-barra::before{width:44px;height:6px;margin-bottom:var(--esp-4)}
+.ic-estado{font-size:11.5px;font-weight:600;color:var(--tinta-2)}
+.ic-titular{font-size:26px;line-height:1.1;font-weight:800;letter-spacing:-.025em;margin-top:6px}
+.ic-sub{font-size:12px;color:var(--tinta-3);margin-top:4px}
+.ic-cifras{margin-top:var(--esp-4);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--esp-4)}
+.ic-cifra{border-top:var(--filete-fino) solid var(--filete);padding-top:var(--esp-2);display:flex;flex-direction:column;gap:4px}
+.ic-cifra b{font-size:40px;line-height:1;font-weight:800;letter-spacing:-.04em}
+.ic-cifra--principal b{color:var(--serie-principal)}
+.ic-cifra span{font-size:11.5px;line-height:1.35;color:var(--tinta-2)}
+.ic-grafico{margin-top:var(--esp-6)}
+.ic-grafico figcaption{display:flex;flex-direction:column;gap:2px;margin-bottom:var(--esp-2)}
+.ic-grafico figcaption b{font-size:15px;line-height:1.25}
+.ic-grafico figcaption span{font-size:11.5px;color:var(--tinta-3)}
+
+/* Barras horizontales */
+.barras{display:flex;flex-direction:column;gap:5px}
+.barra{display:grid;grid-template-columns:minmax(0,11.5em) minmax(0,1fr) 2.6em;gap:var(--esp-2);align-items:center;font-size:11.5px;line-height:1.25}
+.barra > span:first-child{color:var(--tinta-2)}
+.barra i{display:block;height:9px;min-width:2px;background:var(--referencia)}
+.barra > span:last-child{text-align:right}
+.barra--principal i{background:var(--serie-principal)}.barra--principal > span:last-child{font-weight:700}
+.barra--comparacion i{background:var(--comparacion)}.barra--comparacion > span:last-child{font-weight:700}
+
+/* Columnas */
+.columnas{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:150px}
+.columna{display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:100%;gap:3px}
+.columna b{font-size:10.5px;font-weight:500;text-align:center;color:var(--tinta-2)}
+.columna i{display:block;background:var(--referencia)}
+.columna--principal b{font-weight:800;color:var(--tinta)}.columna--principal i{background:var(--serie-principal)}
+.columnas-eje{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;border-top:var(--filete-fino) solid var(--tinta-3);padding-top:4px;font-size:10.5px;color:var(--tinta-3);text-align:center}
+.columnas-anio{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tinta-3);margin-top:2px}
+
+/* Líneas */
+.iar-linea{display:block;width:100%;height:auto;overflow:visible}
+.iar-linea .grilla{stroke:var(--filete);stroke-width:1}
+.iar-linea .base{stroke:var(--tinta-3);stroke-width:1}
+.iar-linea .trazo{fill:none;stroke:var(--serie-principal);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.iar-linea .trazo--provisorio{stroke-dasharray:4 4}
+.iar-linea .punto{fill:var(--serie-principal)}
+.iar-linea text{font-family:var(--font-sans);font-size:10.5px;fill:var(--tinta-3)}
+.iar-linea .valor{font-size:12px;font-weight:700;fill:var(--tinta)}
+
+/* Portada */
+.iar-pagina{max-width:1120px;margin:0 auto;padding:var(--esp-8) var(--esp-16) var(--esp-16)}
+.iar-portada{padding:var(--esp-12) 0 0}
+.iar-portada h1{max-width:15em}
+.iar-escena{margin-top:var(--esp-12);display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-areas:"resultado pedido" "resultado accion";grid-template-rows:auto 1fr;column-gap:var(--esp-12);row-gap:var(--esp-8);align-items:start}
+.iar-escena > .iar-hoja{grid-area:resultado}
+.iar-escena-pedido{grid-area:pedido;display:flex;flex-direction:column;gap:var(--esp-3);padding-top:var(--esp-8)}
+.iar-escena-flecha{font-size:14px;line-height:1.4;color:var(--tinta-2);display:flex;gap:var(--esp-2);align-items:baseline}
+.iar-escena-flecha::before{content:"←";font-weight:700;color:var(--serie-principal)}
+.iar-escena-accion{grid-area:accion;border-top:var(--filete-fuerte) solid var(--tinta);padding-top:var(--esp-6)}
+.iar-escena-accion .cuerpo{color:var(--tinta-2);margin-bottom:var(--esp-4)}
+.iar-acciones{display:flex;flex-wrap:wrap;gap:var(--esp-3)}
+
+/* Secciones */
+.iar-seccion{margin-top:var(--esp-16);padding-top:var(--esp-4);border-top:var(--filete-fuerte) solid var(--tinta)}
+.iar-seccion-cabeza{display:flex;justify-content:space-between;align-items:end;gap:var(--esp-4);margin-bottom:var(--esp-6)}
+.iar-seccion-intro{font-size:15px;color:var(--tinta-2);margin-top:var(--esp-2);max-width:40em;line-height:1.45}
+
+/* Ejemplos: carrusel con scroll */
+.iar-ejemplos{display:flex;gap:var(--esp-6);overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-left:0;padding-bottom:var(--esp-4);overscroll-behavior-x:contain;scrollbar-width:thin}
+.iar-ejemplo{flex:0 0 min(410px,84vw);scroll-snap-align:start;display:flex;flex-direction:column;gap:var(--esp-3)}
+.iar-ejemplo .iar-hoja{flex:1;padding:var(--esp-4) var(--esp-4) var(--esp-3);display:flex;flex-direction:column}
+.iar-ejemplo .iar-hoja > figure{flex:1}
+.ej-titulo{font-size:16px;line-height:1.25;font-weight:700;letter-spacing:-.01em}
+.ej-sub{font-size:11.5px;line-height:1.35;color:var(--tinta-3);margin:3px 0 var(--esp-4)}
+.iar-ejemplo .iar-hoja-pie{margin-top:auto}
+.iar-ejemplo .iar-hoja > figure + .iar-hoja-pie{margin-top:var(--esp-4)}
+
+/* Agregarlo a mano */
+.iar-campos{border-top:var(--filete-fino) solid var(--filete)}
+.iar-campo{display:grid;grid-template-columns:10em minmax(0,1fr) auto;gap:var(--esp-4);align-items:baseline;padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
 .iar-campo dt{font-size:14px;color:var(--tinta-3)}
 .iar-campo code{font-family:var(--font-mono);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 
-.iar-pie{border-top:var(--filete-fuerte) solid var(--tinta);padding-top:var(--esp-4);display:flex;flex-direction:column;gap:var(--esp-2);font-size:12.5px;line-height:1.45;color:var(--tinta-3)}
-.iar-firma{color:var(--tinta-2)}
+/* Preguntas frecuentes */
+.iar-preguntas{border-top:var(--filete-fino) solid var(--filete)}
+.iar-preguntas details{border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-preguntas summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:var(--esp-4);padding:var(--esp-4) 0;font-size:17px;font-weight:600;line-height:1.35}
+.iar-preguntas summary::-webkit-details-marker{display:none}
+.iar-preguntas summary::after{content:"+";font-weight:400;font-size:22px;line-height:1;color:var(--tinta-3);flex:none}
+.iar-preguntas details[open] summary::after{content:"−"}
+.iar-preguntas details p{padding:0 0 var(--esp-4);max-width:42em;color:var(--tinta-2)}
 
-.iar-pagina{max-width:1080px;margin:0 auto;padding:var(--esp-12) var(--esp-16) var(--esp-16)}
-.iar-portada{padding:var(--esp-16) 0 var(--esp-8)}
-.iar-portada .bajada{margin-top:var(--esp-6);max-width:27em}
-.iar-portada-accion{margin-top:var(--esp-8);display:flex;flex-wrap:wrap;gap:var(--esp-3)}
-.iar-portada-telefono{margin-top:var(--esp-8)}
-.iar-portada-telefono .cuerpo{margin-top:var(--esp-2);color:var(--tinta-2);max-width:32em}
-.iar-portada-telefono .iar-portada-accion{margin-top:var(--esp-6)}
-.iar-seccion{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--esp-8);margin-top:var(--esp-12)}
-.iar-seccion > :first-child{padding-top:var(--esp-3);border-top:var(--filete-fuerte) solid var(--tinta)}
-.iar-seccion-intro{font-size:14px;color:var(--tinta-2);margin-top:var(--esp-2);line-height:1.45}
-.iar-pagina .iar-pie{margin-top:var(--esp-16)}
+/* Pie */
+.iar-pie{margin-top:var(--esp-16);border-top:var(--filete-fuerte) solid var(--tinta);padding-top:var(--esp-4);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:var(--esp-6)}
+.iar-pie-texto{display:flex;flex-direction:column;gap:var(--esp-2);font-size:12.5px;line-height:1.45;color:var(--tinta-3);max-width:44em}
+.iar-tacito{display:flex;align-items:center;gap:var(--esp-2);font-size:13px;color:var(--tinta-2);white-space:nowrap}
+.iar-tacito svg{height:19px;width:auto;--ink:var(--tinta);--accent:var(--tacito)}
+
 .compu .para-movil,.movil .para-compu{display:none}
+@media (max-width:860px){
+ .iar-escena{grid-template-columns:minmax(0,1fr);grid-template-areas:"pedido" "resultado" "accion";grid-template-rows:auto;row-gap:var(--esp-6)}
+ .iar-escena-pedido{padding-top:0}
+ .iar-escena-flecha::before{content:"↓"}
+}
 @media (max-width:640px){
- .iar-pagina{padding:var(--esp-6) var(--esp-6) var(--esp-12)}
- .iar-portada{padding:var(--esp-12) 0 var(--esp-4)}
- .iar-portada .titulo-xl{font-size:56px;line-height:1;letter-spacing:-.035em}
- .iar-portada .bajada{font-size:19px}
- .iar-seccion{grid-template-columns:minmax(0,1fr);gap:var(--esp-3);margin-top:var(--esp-12)}
- .iar-seccion > :first-child{border-top:0;padding-top:0}
+ .iar-pagina{padding:var(--esp-6) var(--esp-4) var(--esp-12)}
+ .iar-portada{padding-top:var(--esp-8)}
+ .titulo-l{font-size:38px;line-height:1.05;letter-spacing:-.035em}
+ .iar-escena{margin-top:var(--esp-8)}
+ .iar-hoja{padding:var(--esp-4)}
+ .ic-titular{font-size:22px}
+ .ic-cifras{gap:var(--esp-2)}
+ .ic-cifra b{font-size:28px}
+ .barra{grid-template-columns:minmax(0,8.5em) minmax(0,1fr) 2.4em;gap:6px}
+ .iar-seccion{margin-top:var(--esp-12)}
+ .iar-flechas{display:none}
  .iar-campo{grid-template-columns:minmax(0,1fr) auto;gap:2px var(--esp-4)}
  .iar-campo dt{grid-column:1 / -1}
+ .iar-pie{flex-direction:column;align-items:flex-start}
 }
 </style>
 </head>
@@ -527,56 +619,146 @@ body{margin:0}
 <header><span class="iar-logo"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</span></header>
 <main>
 <section class="iar-portada">
-<h1 class="titulo-xl iar-barra">Índices AR</h1>
-<p class="bajada">Los datos oficiales del INDEC y del Banco Central, para consultarlos desde Claude con período, unidad y fuente.</p>
+<h1 class="titulo-l iar-barra">Consultá los datos del INDEC y del Banco Central desde Claude.</h1>
+
+<div class="iar-escena">
+<div class="iar-escena-pedido">
+<p class="rotulo">Le pedís a Claude</p>
+<blockquote class="iar-pedido"><p>Armame un informe corto sobre la inflación de octubre con el estilo de Índices AR.</p></blockquote>
+<p class="iar-escena-flecha">Claude consulta al INDEC y te devuelve el informe.</p>
+</div>
+
+<article class="iar-hoja ic" aria-label="Ejemplo de resultado: informe corto del IPC de octubre de 2026">
+<div class="iar-barra"></div>
+<p class="ic-estado">Índice de precios al consumidor · octubre de 2026</p>
+<h2 class="ic-titular">La inflación mensual fue de 2,2% en octubre</h2>
+<p class="ic-sub">Nivel general, total del país, variación porcentual.</p>
+<div class="ic-cifras">
+<p class="ic-cifra ic-cifra--principal"><b>2,2%</b><span>Mensual, respecto de septiembre</span></p>
+<p class="ic-cifra"><b>33,1%</b><span>Interanual, respecto de octubre de 2025</span></p>
+<p class="ic-cifra"><b>26,3%</b><span>Acumulada desde diciembre de 2025</span></p>
+</div>
+<figure class="ic-grafico"><figcaption><b>Vivienda subió casi el doble que el nivel general</b><span>IPC por división, total del país, variación mensual en %</span></figcaption>
+<div class="barras" role="img" aria-label="Vivienda subió 4,2% contra 2,2% del nivel general. Le siguen Recreación y cultura con 3,3% y Bienes y servicios varios con 2,3%.">
+<div class="barra barra--principal"><span>Vivienda, agua, electricidad y gas</span><i style="width:100%"></i><span>4,2</span></div>
+<div class="barra"><span>Recreación y cultura</span><i style="width:78.6%"></i><span>3,3</span></div>
+<div class="barra"><span>Bienes y servicios varios</span><i style="width:54.8%"></i><span>2,3</span></div>
+<div class="barra barra--comparacion"><span>Nivel general</span><i style="width:52.4%"></i><span>2,2</span></div>
+<div class="barra"><span>Prendas de vestir y calzado</span><i style="width:52.4%"></i><span>2,2</span></div>
+<div class="barra"><span>Transporte</span><i style="width:50%"></i><span>2,1</span></div>
+<div class="barra"><span>Alimentos y bebidas</span><i style="width:47.6%"></i><span>2,0</span></div>
+<div class="barra"><span>Comunicación</span><i style="width:47.6%"></i><span>2,0</span></div>
+<div class="barra"><span>Salud</span><i style="width:40.5%"></i><span>1,7</span></div>
+<div class="barra"><span>Restaurantes y hoteles</span><i style="width:35.7%"></i><span>1,5</span></div>
+<div class="barra"><span>Equipamiento del hogar</span><i style="width:33.3%"></i><span>1,4</span></div>
+<div class="barra"><span>Educación</span><i style="width:31%"></i><span>1,3</span></div>
+<div class="barra"><span>Bebidas alcohólicas y tabaco</span><i style="width:19%"></i><span>0,8</span></div>
+</div></figure>
+<p class="iar-hoja-pie">Fuente: INDEC, Índice de precios al consumidor, base diciembre 2016 = 100. Catálogo API-INDEC, servicio «ipc_nacional».</p>
+</article>
+
+<div class="iar-escena-accion">
 <div class="para-compu">
-<div class="iar-portada-accion"><a class="iar-boton" href="__ENLACE__">Agregar a Claude</a></div>
-<p class="iar-boton-nota">Se abre Claude con el nombre y la dirección ya cargados. Confirmás y queda agregado. No pide cuenta ni clave.</p>
+<div class="iar-acciones"><a class="iar-boton" href="__ENLACE__">Agregalo a Claude</a></div>
+<p class="iar-boton-nota">Sin cuenta ni clave.</p>
 </div>
-<div class="iar-portada-telefono para-movil">
-<h2 class="titulo-s">En el teléfono se agrega desde la computadora</h2>
-<p class="cuerpo">Es una sola vez. Después queda en tu cuenta de Claude y lo usás también desde la app del teléfono.</p>
-<div class="iar-portada-accion"><a class="iar-boton" id="mandar" href="__CORREO__">Mandarme el link</a><button class="iar-boton iar-boton--secundario" type="button" data-copia="__URL_PAGINA__">Copiar el link</button></div>
+<div class="para-movil">
+<p class="cuerpo">Se agrega una sola vez desde la computadora. Después lo usás también desde la app del teléfono.</p>
+<div class="iar-acciones"><a class="iar-boton" id="mandar" href="__CORREO__">Mandarme el link</a><button class="iar-boton iar-boton--secundario" type="button" data-copia="__URL_PAGINA__">Copiar el link</button></div>
+<p class="iar-boton-nota">Sin cuenta ni clave.</p>
+</div>
+</div>
 </div>
 </section>
 
-<section class="iar-seccion">
-<h2 class="titulo-s">Cómo sigue</h2>
-<ol class="iar-pasos">
-<li>En la computadora, hacé clic en «Agregar a Claude» y confirmá en la ventana que se abre.</li>
-<li>En el chat donde lo quieras usar, prendelo desde el menú <b>+</b>.</li>
-<li>Preguntá como le preguntarías a alguien. La respuesta llega con el período, la unidad y la fuente.</li>
-</ol>
-</section>
-
-<section class="iar-seccion">
-<h2 class="titulo-s">Para probarlo</h2>
-<ul class="iar-filas iar-filas--prompts">
-<li>«¿Cuánto fue la inflación del último mes y cuánto acumula en el año?»</li>
-<li>«Actualizá por IPC un alquiler de $&nbsp;850.000 que arrancó en marzo.»</li>
-<li>«¿Cómo viene el índice de salarios frente a la inflación en los últimos doce meses?»</li>
-<li>«¿Cuánto varió el CER en los últimos treinta días?»</li>
-<li>«¿Cuál fue el tipo de cambio mayorista promedio de cada mes de este año?»</li>
-</ul>
-</section>
-
-<section class="iar-seccion">
-<h2 class="titulo-s">Qué conviene saber</h2>
-<ul class="iar-filas">
-<li>Es de solo lectura: consulta el Catálogo API-INDEC y la API de Estadísticas Monetarias del BCRA.</li>
-<li>Si la búsqueda web está activa, para datos de noticia como la inflación del mes Claude a veces responde con la prensa. Para el dato oficial, pedile que use Índices AR.</li>
-<li>Es un servicio compartido con límite de uso. Cuando se pasa, avisa y vuelve a responder al minuto. Un dato recién publicado puede tardar hasta una hora en aparecer.</li>
-<li>El servidor no guarda tus preguntas.</li>
-<li>El plan gratuito de Claude permite un solo conector personalizado.</li>
-<li>Puede dejar de estar disponible sin aviso. Para uso intensivo, instalalo con tu propio token del INDEC: las instrucciones están en <a href="__REPOSITORIO__">el repositorio</a>.</li>
-</ul>
-</section>
-
-<section class="iar-seccion">
+<section class="iar-seccion" aria-labelledby="ejemplos">
+<div class="iar-seccion-cabeza">
 <div>
-<h2 class="titulo-s">Agregarlo a mano</h2>
-<p class="iar-seccion-intro">Si el botón no abre la ventana, en Claude elegí agregar un conector personalizado y cargá estos datos.</p>
+<h2 class="titulo-m" id="ejemplos">Ejemplos</h2>
+<p class="iar-seccion-intro">Cada pedido, al lado de lo que devuelve. Armados con el estilo de Índices AR y datos del conector al 8 de diciembre de 2026.</p>
 </div>
+<div class="iar-acciones iar-flechas"><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="-1" aria-label="Ejemplo anterior">←</button><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="1" aria-label="Ejemplo siguiente">→</button></div>
+</div>
+<ul class="iar-ejemplos" id="carrusel" tabindex="0" aria-label="Ejemplos de pedidos y resultados">
+
+<li class="iar-ejemplo">
+<blockquote class="iar-pedido"><p>Generá una serie de la inflación mensual de los últimos doce meses.</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">La inflación mensual llegó a 3,4% en marzo y en octubre fue de 2,2%</p>
+<p class="ej-sub">IPC nivel general, total del país, variación mensual en %. Noviembre de 2025 a octubre de 2026.</p>
+<figure>
+<div class="columnas" role="img" aria-label="Columnas de la inflación mensual: 2,5 en noviembre de 2025, 2,8 en diciembre, 2,9 en enero y en febrero, 3,4 en marzo, 2,6 en abril, 2,1 en mayo, 1,9 en junio, 2,1 en julio, 1,7 en agosto, 1,9 en septiembre y 2,2 en octubre de 2026.">
+<div class="columna"><b>2,5</b><i style="height:73.5%"></i></div>
+<div class="columna"><b>2,8</b><i style="height:82.4%"></i></div>
+<div class="columna"><b>2,9</b><i style="height:85.3%"></i></div>
+<div class="columna"><b>2,9</b><i style="height:85.3%"></i></div>
+<div class="columna columna--principal"><b>3,4</b><i style="height:100%"></i></div>
+<div class="columna"><b>2,6</b><i style="height:76.5%"></i></div>
+<div class="columna"><b>2,1</b><i style="height:61.8%"></i></div>
+<div class="columna"><b>1,9</b><i style="height:55.9%"></i></div>
+<div class="columna"><b>2,1</b><i style="height:61.8%"></i></div>
+<div class="columna"><b>1,7</b><i style="height:50%"></i></div>
+<div class="columna"><b>1,9</b><i style="height:55.9%"></i></div>
+<div class="columna columna--principal"><b>2,2</b><i style="height:64.7%"></i></div>
+</div>
+<div class="columnas-eje" aria-hidden="true"><span>N</span><span>D</span><span>E</span><span>F</span><span>M</span><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span></div>
+<div class="columnas-anio" aria-hidden="true"><span>2025</span><span>2026</span></div>
+</figure>
+<p class="iar-hoja-pie">Fuente: INDEC, IPC. Catálogo API-INDEC, servicio «ipc_nacional».</p>
+</div>
+</li>
+
+<li class="iar-ejemplo">
+<blockquote class="iar-pedido"><p>¿Cuánto fue la inflación de octubre en cada región?</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">En octubre, los precios subieron 2,6% en la región Pampeana y 1,5% en el Noreste</p>
+<p class="ej-sub">IPC nivel general por región, variación mensual en %. Octubre de 2026.</p>
+<figure>
+<div class="barras" role="img" aria-label="Pampeana 2,6; Patagonia 2,5; Cuyo 2,3; total del país 2,2; GBA 2,0; Noroeste 1,7; Noreste 1,5.">
+<div class="barra barra--principal"><span>Pampeana</span><i style="width:100%"></i><span>2,6</span></div>
+<div class="barra"><span>Patagonia</span><i style="width:96.2%"></i><span>2,5</span></div>
+<div class="barra"><span>Cuyo</span><i style="width:88.5%"></i><span>2,3</span></div>
+<div class="barra barra--comparacion"><span>Total del país</span><i style="width:84.6%"></i><span>2,2</span></div>
+<div class="barra"><span>GBA</span><i style="width:76.9%"></i><span>2,0</span></div>
+<div class="barra"><span>Noroeste</span><i style="width:65.4%"></i><span>1,7</span></div>
+<div class="barra barra--principal"><span>Noreste</span><i style="width:57.7%"></i><span>1,5</span></div>
+</div>
+</figure>
+<p class="iar-hoja-pie">Fuente: INDEC, IPC. Catálogo API-INDEC, servicio «ipc_nacional».</p>
+</div>
+</li>
+
+<li class="iar-ejemplo">
+<blockquote class="iar-pedido"><p>Graficá el dólar mayorista de este año, con el promedio de cada mes.</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">En promedio mensual, el dólar mayorista tocó su piso en abril y subió 13% hasta noviembre</p>
+<p class="ej-sub">Tipo de cambio mayorista de referencia (Comunicación A 3500), promedio mensual, pesos por dólar. Enero a noviembre de 2026.</p>
+<figure role="img" aria-label="Línea del promedio mensual: 1.449 pesos en enero, piso de 1.381 en abril y 1.567 en noviembre.">
+<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="116.0" y2="116.0"/><text class="eje" x="360" y="112.0" text-anchor="end">1.400</text><line class="grilla" x1="0" x2="360" y1="68.0" y2="68.0"/><text class="eje" x="360" y="64.0" text-anchor="end">1.500</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="360" y="16.0" text-anchor="end">1.600</text><polyline class="trazo" points="14.0,92.3 43.0,111.4 72.0,117.8 101.0,124.9 130.0,117.3 159.0,91.9 188.0,74.2 217.0,68.0 246.0,61.3 275.0,56.0 304.0,35.9"/><circle class="punto" cx="14.0" cy="92.3" r="3.5"/><text class="valor" x="14.0" y="82.3" text-anchor="start">1.449</text><circle class="punto" cx="101.0" cy="124.9" r="3.5"/><text class="valor" x="101.0" y="142.9" text-anchor="middle">1.381</text><circle class="punto" cx="304.0" cy="35.9" r="3.5"/><text class="valor" x="304.0" y="25.9" text-anchor="end">1.567</text><text class="eje" x="14.0" y="168" text-anchor="middle">E</text><text class="eje" x="43.0" y="168" text-anchor="middle">F</text><text class="eje" x="72.0" y="168" text-anchor="middle">M</text><text class="eje" x="101.0" y="168" text-anchor="middle">A</text><text class="eje" x="130.0" y="168" text-anchor="middle">M</text><text class="eje" x="159.0" y="168" text-anchor="middle">J</text><text class="eje" x="188.0" y="168" text-anchor="middle">J</text><text class="eje" x="217.0" y="168" text-anchor="middle">A</text><text class="eje" x="246.0" y="168" text-anchor="middle">S</text><text class="eje" x="275.0" y="168" text-anchor="middle">O</text><text class="eje" x="304.0" y="168" text-anchor="middle">N</text></svg>
+</figure>
+<p class="iar-hoja-pie">Fuente: BCRA, API de Estadísticas Monetarias, variable 5.</p>
+</div>
+</li>
+
+<li class="iar-ejemplo">
+<blockquote class="iar-pedido"><p>Mostrame cómo evolucionó la pobreza desde 2016.</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">La pobreza subió 4,1 puntos en el primer semestre de 2026 y llegó a 32,3%, dato provisorio</p>
+<p class="ej-sub">Personas bajo la línea de pobreza, 31 aglomerados urbanos, % por semestre. Segundo semestre de 2016 al primero de 2026.</p>
+<figure role="img" aria-label="Línea semestral de la pobreza en personas: 30,3% en el segundo semestre de 2016, pico de 52,9% en el primer semestre de 2024, 28,2% en el segundo semestre de 2025 y 32,3% en el primer semestre de 2026, dato provisorio.">
+<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="100.0" y2="100.0"/><text class="eje" x="0" y="96.0">20%</text><line class="grilla" x1="0" x2="360" y1="60.0" y2="60.0"/><text class="eje" x="0" y="56.0">40%</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="0" y="16.0">60%</text><line class="base" x1="0" x2="360" y1="140" y2="140"/><polyline class="trazo" points="14.0,79.4 30.0,82.8 46.0,88.6 62.0,85.4 78.0,76.0 94.0,69.2 110.0,69.0 126.0,58.2 142.0,56.0 158.0,58.8 174.0,65.4 190.0,67.0 206.0,61.6 222.0,59.8 238.0,56.6 254.0,34.2 270.0,63.8 286.0,76.8 302.0,83.6"/><line class="trazo trazo--provisorio" x1="302.0" y1="83.6" x2="318.0" y2="75.4"/><circle class="punto" cx="14.0" cy="79.4" r="3.5"/><text class="valor" x="10.0" y="97.4" text-anchor="start">30,3</text><circle class="punto" cx="254.0" cy="34.2" r="3.5"/><text class="valor" x="254.0" y="24.2" text-anchor="middle">52,9</text><circle class="punto" cx="318.0" cy="75.4" r="3.5"/><text class="valor" x="326.0" y="79.4" text-anchor="start">32,3*</text><text class="eje" x="30.0" y="160" text-anchor="middle">2017</text><text class="eje" x="126.0" y="160" text-anchor="middle">2020</text><text class="eje" x="222.0" y="160" text-anchor="middle">2023</text><text class="eje" x="318.0" y="160" text-anchor="middle">2026</text></svg>
+</figure>
+<p class="iar-hoja-pie">* Dato provisorio. Los segundos semestres de 2019 y 2020 no incluyen un aglomerado cada uno. Fuente: INDEC, Encuesta Permanente de Hogares. Catálogo API-INDEC, servicio «pobreza_eph».</p>
+</div>
+</li>
+</ul>
+</section>
+
+<section class="iar-seccion" aria-labelledby="a-mano">
+<div class="iar-seccion-cabeza"><div>
+<h2 class="titulo-m" id="a-mano">Agregarlo a mano</h2>
+<p class="iar-seccion-intro">Si el botón no abre la ventana, en Claude elegí agregar un conector personalizado y cargá estos datos.</p>
+</div></div>
 <dl class="iar-campos">
 <div class="iar-campo"><dt>Nombre</dt><dd>__NOMBRE__</dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__NOMBRE__">Copiar</button></dd></div>
 <div class="iar-campo"><dt>Dirección</dt><dd><code>__URL_MCP__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__URL_MCP__">Copiar</button></dd></div>
@@ -584,12 +766,30 @@ body{margin:0}
 <div class="iar-campo"><dt>En Claude Code</dt><dd><code>__CLAUDE_CODE__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__CLAUDE_CODE__">Copiar</button></dd></div>
 </dl>
 </section>
+
+<section class="iar-seccion" aria-labelledby="preguntas">
+<div class="iar-seccion-cabeza"><h2 class="titulo-m" id="preguntas">Preguntas frecuentes</h2></div>
+<div class="iar-preguntas">
+<details><summary>¿Cómo lo uso una vez agregado?</summary><p>En el chat donde lo quieras usar, prendelo desde el menú <b>+</b>. Después preguntá como le preguntarías a alguien. La respuesta llega con el período, la unidad y la fuente.</p></details>
+<details><summary>¿Tiene costo? ¿Hace falta una cuenta?</summary><p>No tiene costo y no pide cuenta ni clave: lo usás con tu cuenta de Claude. El plan gratuito de Claude permite un solo conector personalizado.</p></details>
+<details><summary>¿De dónde salen los datos?</summary><p>Del Catálogo API-INDEC, que está en fase beta, y de la API de Estadísticas Monetarias del Banco Central. El conector solo lee esos datos y cita la fuente en cada respuesta.</p></details>
+<details><summary>¿Puede armar informes y gráficos?</summary><p>Sí. Si le pedís un informe, un gráfico o una presentación con el estilo de Índices AR, Claude sigue una guía de colores, tipografía y redacción. Los ejemplos de esta página siguen esa guía. El sistema de diseño completo está en <a href="__SISTEMA__">este link</a>.</p></details>
+<details><summary>¿Por qué a veces responde con noticias?</summary><p>Si la búsqueda web está activa, para datos de noticia como la inflación del mes Claude a veces responde con la prensa. Para el dato oficial, pedile que use Índices AR.</p></details>
+<details><summary>¿Guarda mis preguntas?</summary><p>No. El servidor no guarda tus preguntas.</p></details>
+<details><summary>¿Tiene límite de uso?</summary><p>Es un servicio compartido con límite de uso. Cuando se pasa, avisa y vuelve a responder al minuto. Un dato recién publicado puede tardar hasta una hora en aparecer.</p></details>
+<details><summary>¿Funciona en el teléfono?</summary><p>Sí. Se agrega una sola vez desde la computadora, porque el link de Claude abre la web y no la app. Después queda en tu cuenta y lo usás también desde la app del teléfono.</p></details>
+<details><summary>¿Es oficial?</summary><p>No. Índices AR no es un producto oficial del INDEC ni del Banco Central. Es código abierto con licencia MIT y puede dejar de estar disponible sin aviso. Para uso intensivo, instalalo con tu propio token del INDEC: las instrucciones están en <a href="__REPOSITORIO__">el repositorio</a>.</p></details>
+</div>
+</section>
 </main>
 
 <footer class="iar-pie">
+<div class="iar-pie-texto">
 <p>Fuente de los datos: INDEC, Catálogo API-INDEC (en fase beta), y BCRA, API de Estadísticas Monetarias.</p>
 <p>Índices AR no es un producto oficial del INDEC ni del BCRA. Es código abierto con licencia MIT: <a href="__REPOSITORIO__">github.com/tacitolabs/indices-ar</a>.</p>
-<p class="iar-firma">Lo hizo y lo mantiene <a href="https://mauriciogiliberto.com">Mauricio Giliberto</a>.</p>
+</div>
+<p class="iar-tacito">Un producto de <svg viewBox="28 28 369.15 68.96" role="img" aria-labelledby="firma-titulo" xmlns="http://www.w3.org/2000/svg"><title id="firma-titulo">Tácito</title><g transform="translate(28.00 96.00)"><g transform="translate(-2.00 0.00)"><path fill="var(--ink)" d="M16.86 0.08Q16.78 -0.72 16.86 -1.52Q19.73 -1.76 20.97 -2Q22.21 -2.24 22.49 -3.16Q22.77 -4.07 22.77 -6.15V-53.52H12.62Q9.43 -53.52 7.83 -52.8Q6.23 -52.09 5.35 -50.29Q4.47 -48.49 3.51 -45.06Q2.8 -44.98 2 -45.06Q2.4 -47.85 2.72 -50.77Q3.04 -53.68 3.28 -56.08Q7.03 -55.92 12.3 -55.88Q17.57 -55.84 26.04 -55.84Q34.67 -55.84 39.86 -55.88Q45.06 -55.92 48.81 -56.08Q48.97 -53.76 49.29 -50.81Q49.61 -47.85 49.93 -45.06Q49.05 -44.98 48.33 -45.06Q47.29 -48.49 46.41 -50.33Q45.53 -52.17 43.98 -52.84Q42.42 -53.52 39.22 -53.52H29.16V-6.87Q29.16 -4.47 29.44 -3.4Q29.72 -2.32 30.96 -2.04Q32.19 -1.76 35.07 -1.52Q35.15 -0.72 35.07 0.08Q33.87 0.08 32.15 0.04Q30.44 0 28.76 -0.04Q27.08 -0.08 25.96 -0.08Q24.29 -0.08 21.49 0Q18.69 0.08 16.86 0.08Z M57.44 0.08Q57.36 -0.72 57.44 -1.52Q60.07 -1.76 61.39 -2.12Q62.71 -2.48 63.51 -3.79Q64.31 -5.11 65.35 -8.07L83.08 -55.84Q83.72 -56.08 84.64 -56.2Q85.56 -56.32 86.12 -56.32L104.01 -7.59Q105.05 -4.79 105.73 -3.59Q106.41 -2.4 107.69 -2.08Q108.96 -1.76 111.68 -1.52Q111.76 -0.72 111.68 0.08Q109.6 0.08 107.01 0Q104.41 -0.08 102.25 -0.08Q100.02 -0.08 98.06 0Q96.1 0.08 93.87 0.08Q93.79 -0.72 93.87 -1.52Q96.66 -1.76 97.58 -2.04Q98.5 -2.32 98.5 -3.44Q98.5 -3.83 98.34 -4.43Q98.18 -5.03 97.86 -5.91L92.35 -21.33H73.34L68.14 -6.79Q67.34 -4.63 67.34 -3.67Q67.34 -2.4 68.54 -2.08Q69.74 -1.76 72.46 -1.52Q72.54 -0.72 72.46 0.08Q70.46 0.08 68.58 0Q66.7 -0.08 64.71 -0.08Q63.11 -0.08 61.15 0Q59.2 0.08 57.44 0.08ZM74.21 -23.81H91.39L82.76 -47.85Z M178.39 -13.58Q178.07 -11.02 177.71 -7.63Q177.35 -4.23 177.19 -1.52Q173.59 -0.8 168.84 0.08Q164.09 0.96 158.89 0.96Q149.39 0.96 142.56 -2.6Q135.73 -6.15 132.09 -12.54Q128.46 -18.93 128.46 -27.48Q128.46 -36.11 132.13 -42.7Q135.81 -49.29 142.64 -53.04Q149.47 -56.8 159.05 -56.8Q161.61 -56.8 164.41 -56.52Q167.2 -56.24 170.72 -55.6Q172.07 -55.36 173.35 -55.12Q174.63 -54.88 176.07 -54.88Q176.31 -54.88 176.59 -54.88Q176.87 -54.88 177.35 -54.96Q177.43 -52.41 177.63 -48.73Q177.83 -45.06 177.99 -42.1Q177.51 -42.02 177.19 -41.98Q176.87 -41.94 176.47 -41.94Q175.59 -48.09 171.12 -51.29Q166.64 -54.48 158.81 -54.48Q152.1 -54.48 147.63 -52.29Q143.16 -50.09 140.52 -46.37Q137.88 -42.66 136.76 -37.91Q135.65 -33.15 135.65 -28.12Q135.65 -22.69 136.88 -17.85Q138.12 -13.02 141 -9.35Q143.87 -5.67 148.59 -3.55Q153.3 -1.44 160.25 -1.44Q168.16 -1.44 171.83 -4.47Q175.51 -7.51 176.71 -13.58Q176.87 -13.58 177.07 -13.62Q177.27 -13.66 177.51 -13.66Q177.67 -13.66 177.91 -13.62Q178.15 -13.58 178.39 -13.58Z M219.13 -49.77V-6.87Q219.13 -4.47 219.37 -3.4Q219.61 -2.32 220.8 -2.04Q222 -1.76 224.88 -1.52Q224.96 -0.72 224.88 0.08Q223.12 0.08 220.33 0Q217.53 -0.08 215.93 -0.08Q214.17 -0.08 211.46 0Q208.74 0.08 206.9 0.08Q206.82 -0.72 206.9 -1.52Q209.7 -1.76 210.94 -2Q212.18 -2.24 212.46 -3.16Q212.74 -4.07 212.74 -6.15V-49.05Q212.74 -51.45 212.42 -52.49Q212.1 -53.52 210.9 -53.88Q209.7 -54.24 206.9 -54.4Q206.82 -55.2 206.9 -56Q208.1 -56 209.82 -55.96Q211.54 -55.92 213.22 -55.88Q214.89 -55.84 216.01 -55.84Q217.13 -55.84 218.77 -55.88Q220.41 -55.92 222.08 -55.96Q223.76 -56 224.88 -56Q224.96 -55.2 224.88 -54.4Q222.08 -54.16 220.88 -53.92Q219.69 -53.68 219.41 -52.8Q219.13 -51.93 219.13 -49.77Z M262.74 0.08Q262.66 -0.72 262.74 -1.52Q265.62 -1.76 266.86 -2Q268.1 -2.24 268.38 -3.16Q268.66 -4.07 268.66 -6.15V-53.52H258.51Q255.32 -53.52 253.72 -52.8Q252.12 -52.09 251.24 -50.29Q250.36 -48.49 249.4 -45.06Q248.68 -44.98 247.89 -45.06Q248.29 -47.85 248.6 -50.77Q248.92 -53.68 249.16 -56.08Q252.92 -55.92 258.19 -55.88Q263.46 -55.84 271.93 -55.84Q280.56 -55.84 285.75 -55.88Q290.94 -55.92 294.7 -56.08Q294.86 -53.76 295.18 -50.81Q295.5 -47.85 295.82 -45.06Q294.94 -44.98 294.22 -45.06Q293.18 -48.49 292.3 -50.33Q291.42 -52.17 289.87 -52.84Q288.31 -53.52 285.11 -53.52H275.05V-6.87Q275.05 -4.47 275.33 -3.4Q275.61 -2.32 276.84 -2.04Q278.08 -1.76 280.96 -1.52Q281.04 -0.72 280.96 0.08Q279.76 0.08 278.04 0.04Q276.33 0 274.65 -0.04Q272.97 -0.08 271.85 -0.08Q270.17 -0.08 267.38 0Q264.58 0.08 262.74 0.08Z M371.15 -28.36Q371.15 -19.73 367.55 -13.14Q363.96 -6.55 357.41 -2.8Q350.86 0.96 341.91 0.96Q333.04 0.96 326.65 -2.72Q320.26 -6.39 316.83 -12.82Q313.39 -19.25 313.39 -27.48Q313.39 -35.95 316.99 -42.58Q320.58 -49.21 327.17 -53Q333.76 -56.8 342.71 -56.8Q351.5 -56.8 357.85 -53.16Q364.2 -49.53 367.67 -43.1Q371.15 -36.67 371.15 -28.36ZM364.04 -27.56Q364.04 -32.59 362.84 -37.39Q361.64 -42.18 359.09 -46.01Q356.53 -49.85 352.38 -52.13Q348.22 -54.4 342.31 -54.4Q336.4 -54.4 332.25 -52.13Q328.09 -49.85 325.53 -46.01Q322.98 -42.18 321.78 -37.51Q320.58 -32.83 320.58 -28.04Q320.58 -23.25 321.78 -18.53Q322.98 -13.82 325.61 -9.91Q328.25 -5.99 332.49 -3.67Q336.72 -1.36 342.71 -1.36Q348.62 -1.36 352.74 -3.59Q356.85 -5.83 359.33 -9.55Q361.8 -13.26 362.92 -17.97Q364.04 -22.69 364.04 -27.56Z"/><path fill="var(--accent)" d="M86.96 -58.59 L94.27 -65.32 L90.83 -68.00 L86.08 -59.28 Z"/></g></g></svg>
+</p>
 </footer>
 </div>
 <script>
@@ -598,6 +798,7 @@ body{margin:0}
   var movil=(navigator.userAgentData&&navigator.userAgentData.mobile)||/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua);
   d.documentElement.classList.add(movil?'movil':'compu');
   var pagina=d.querySelector('link[rel=canonical]').href;
+  var carrusel=d.getElementById('carrusel');
   function avisar(b,texto){var antes=b.textContent;b.textContent=texto;setTimeout(function(){b.textContent=antes},1600)}
   function copiar(texto,b){
     function listo(){avisar(b,'Copiado')}
@@ -612,6 +813,8 @@ body{margin:0}
   d.addEventListener('click',function(e){
     var b=e.target.closest('[data-copia]');
     if(b){copiar(b.getAttribute('data-copia'),b);return}
+    var f=e.target.closest('[data-mover]');
+    if(f&&carrusel){var tarjeta=carrusel.querySelector('.iar-ejemplo');var paso=tarjeta?tarjeta.getBoundingClientRect().width+24:300;carrusel.scrollBy({left:paso*Number(f.getAttribute('data-mover')),behavior:'smooth'});return}
     var m=e.target.closest('#mandar');
     if(m&&navigator.share){
       e.preventDefault();
