@@ -6,8 +6,9 @@
 """indices-ar: servidor MCP con índices y estadísticas oficiales de Argentina.
 
 Fuentes: Catálogo API-INDEC (https://api.indec.gob.ar) y API de Estadísticas Monetarias
-del BCRA (https://api.bcra.gob.ar). Seis herramientas de solo lectura: indec_listar_servicios,
-indec_describir_servicio, indec_buscar_valores, indec_consultar, bcra_variables y bcra_serie.
+del BCRA (https://api.bcra.gob.ar). Siete herramientas de solo lectura: indec_listar_servicios,
+indec_describir_servicio, indec_buscar_valores, indec_consultar, bcra_variables, bcra_serie y
+guia_de_presentacion (la guía de estilo para armar piezas con los datos; sus textos están en guia/).
 Cada respuesta de datos lleva la fuente, la consulta exacta y las advertencias de lectura
 (resultado parcial, lecturas mezcladas, datos provisorios, valores ocultos por secreto
 estadístico, días sin dato).
@@ -45,6 +46,10 @@ BASE = "https://api.indec.gob.ar"
 URL_DATOS = BASE + "/v1/"
 URL_CATALOGO = BASE + "/api/datasets"
 ARCHIVO_CATALOGO = Path(__file__).with_name("catalogo.json")
+CARPETA_GUIA = Path(__file__).with_name("guia")
+# El sistema de diseño público. Hasta que el owner confirme que el artefacto es público, este es el link.
+LINK_SISTEMA_DE_DISENO = "https://claude.ai/artifact/Tjtb4WZPs1uCiiDdZPbsPc"
+FORMATOS_GUIA = ("grafico", "informe-corto", "informe", "presentacion")
 
 MAX_FILAS = 1000  # tope de la API por respuesta
 LIMITE_POR_DEFECTO = 200
@@ -106,6 +111,8 @@ También hay variables del Banco Central (herramientas bcra_variables y bcra_ser
 9. Las variables diarias no tienen dato en fines de semana ni feriados. Para un mes hay que elegir entre el último día hábil y el promedio, y decirlo.
 10. Para ajustar un precio entre dos fechas, mostrá el valor inicial, el final, sus fechas y la cuenta. Las ponderaciones de una fórmula las da quien pregunta: no las supongas.
 11. Para un insumo puntual de una fórmula de ajuste (gas oil, cemento, acero, asfalto), buscalo por su nombre con indec_buscar_valores en redeterminacion_precios_contratos_obras_publicas, columna descripcion: ese servicio publica índices de precios mayoristas a nivel de producto, que el IPIM agrupa en divisiones. Usá un rubro más amplio sólo si el producto no aparece, y decí que es un sustituto.
+
+Si el usuario pide un informe, un gráfico o una presentación con el estilo de Índices AR, llamá antes a guia_de_presentacion con el formato.
 """
 
 OPERADOR = re.compile(r"^(not\.)?(eq|neq|gt|gte|lt|lte|like|ilike|in|is)\.")
@@ -1000,6 +1007,37 @@ async def bcra_serie(
     salida["fuente"] = fuente_bcra(ficha)
     salida["consulta"] = url
     return a_texto(salida)
+
+
+# --------------------------------------------------------------------------- guía de presentación
+
+
+def normalizar_formato(formato: str) -> str:
+    """«Informe corto», «informe_corto» y «Gráfico» llegan como informe-corto y grafico."""
+    texto = sin_acentos(str(formato)).strip()
+    return re.sub(r"[\s_]+", "-", texto)
+
+
+def armar_guia(formato: str) -> str:
+    """La guía común más la del formato, leídas de guia/*.md. Un formato desconocido devuelve la lista."""
+    clave = normalizar_formato(formato)
+    if clave not in FORMATOS_GUIA:
+        return (
+            f"No hay guía para el formato «{formato}». Los formatos válidos son: "
+            + ", ".join(FORMATOS_GUIA)
+            + ". Llamá de nuevo a guia_de_presentacion con uno de ellos."
+        )
+    comun = (CARPETA_GUIA / "comun.md").read_text(encoding="utf-8")
+    propia = (CARPETA_GUIA / f"{clave}.md").read_text(encoding="utf-8")
+    return comun.replace("{LINK_SISTEMA_DE_DISENO}", LINK_SISTEMA_DE_DISENO).rstrip() + "\n\n" + propia.strip() + "\n"
+
+
+@servidor.tool(title="Guía de presentación", annotations=SOLO_LECTURA, structured_output=False)
+async def guia_de_presentacion(
+    formato: Annotated[str, Field(description="grafico, informe-corto, informe o presentacion.")],
+) -> str:
+    """Guía de estilo de Índices AR para armar un gráfico, un informe corto, un informe o una presentación con estos datos: tokens CSS, reglas de cifras y de escritura, las piezas del formato y un ejemplo. Llamala solo cuando el usuario pida una pieza con el estilo de Índices AR. No trae datos: las cifras salen de las otras herramientas."""
+    return armar_guia(formato)
 
 
 # --------------------------------------------------------------------------- entrada

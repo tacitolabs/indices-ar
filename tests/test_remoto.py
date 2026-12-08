@@ -146,7 +146,7 @@ def test_limite_global_error_legible_y_el_servicio_sigue(capa, monkeypatch):
     resultados, herramientas, despues = asyncio.run(correr())
     assert [r.is_error for r in resultados] == [False, False, False, True]
     assert resultados[3].content[0].text == "Límite de uso alcanzado; probá de nuevo en un minuto"
-    assert len(herramientas.tools) == 6
+    assert len(herramientas.tools) == 7
     assert not despues.is_error
     assert [l["estado"] for l in capa.lineas if l["evento"] == "llamada"] == ["ok", "ok", "ok", "limite", "ok"]
 
