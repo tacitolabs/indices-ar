@@ -25,8 +25,17 @@ Este servidor le entrega al modelo el dato junto con lo necesario para leerlo bi
 | `indec_consultar` | Traer los datos con filtros, orden y paginado. |
 | `bcra_variables` | Ver las variables del Banco Central: tipo de cambio mayorista y minorista, CER, UVA, índice para contratos de locación, tasas, reservas y agregados monetarios. |
 | `bcra_serie` | Traer la serie de una variable entre dos fechas, día por día o resumida por mes. |
+| `guia_de_presentacion` | Armar un gráfico, un informe corto, un informe o una presentación con el estilo de Índices AR. |
 
-Todas son de solo lectura. Las cuatro primeras son del INDEC y las dos últimas del BCRA.
+Todas son de solo lectura. Las cuatro primeras son del INDEC, las dos siguientes del BCRA y la última no consulta ninguna fuente.
+
+## Guía de presentación
+
+Cuando alguien pide una pieza «con el estilo de Índices AR», Claude llama a `guia_de_presentacion` con el formato: `grafico`, `informe-corto`, `informe` o `presentacion`. La herramienta devuelve los colores y la tipografía como CSS listo para pegar, las reglas de cifras y de escritura, las piezas del formato con su largo y un ejemplo armado. No trae datos: las cifras salen de las otras herramientas. Una pregunta que no pide estilo no la usa.
+
+Los textos están en `guia/`: `comun.md` y un archivo por formato. Para cambiar la guía se editan esos archivos.
+
+Reglas de redacción y de cuadros adaptadas del Manual de estilo del INDEC (CC BY) y de las guías de la Office for National Statistics y del Government Analysis Function del Reino Unido (Open Government Licence v3.0).
 
 ## Requisitos
 

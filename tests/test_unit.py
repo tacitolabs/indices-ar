@@ -188,3 +188,83 @@ def test_bcra_busqueda_sin_acentos_y_fechas():
     with pytest.raises(server.ErrorConsulta) as e:
         server.leer_fecha("30/09/2026", "desde")
     assert "AAAA-MM-DD" in str(e.value)
+
+
+# --------------------------------------------------------------------------- guía de presentación
+
+LINEA_GUIA = (
+    "Si el usuario pide un informe, un gráfico o una presentación con el estilo de Índices AR, "
+    "llamá antes a guia_de_presentacion con el formato."
+)
+# sha256 de INSTRUCCIONES antes de la línea de la guía (main en 5c72409). Si cambia, las instrucciones
+# crecieron o se tocaron por otro lado: revisarlo a propósito, no actualizar el número sin mirar.
+INSTRUCCIONES_SIN_GUIA = "b880578e364323f05a1e71a13e2c24daba65bf3ee133518adadec23f81320b99"
+MAX_PALABRAS_GUIA = 1500
+
+
+def test_guia_cada_formato_trae_texto_y_no_se_pasa_de_largo():
+    for formato in server.FORMATOS_GUIA:
+        guia = server.armar_guia(formato)
+        palabras = len(guia.split())
+        assert 300 < palabras <= MAX_PALABRAS_GUIA, (formato, palabras)
+        assert server.LINK_SISTEMA_DE_DISENO in guia
+        assert "{LINK_SISTEMA_DE_DISENO}" not in guia
+        assert "Índices AR no es un producto oficial del INDEC ni del BCRA." in guia
+        # El orden que pide el encargo: tokens, reglas comunes, escritura, formato, ejemplo.
+        posiciones = [guia.index(t) for t in ("## Tokens", "## Reglas comunes", "## Escritura", "## Formato:", "## Ejemplo armado")]
+        assert posiciones == sorted(posiciones), formato
+
+
+def test_guia_tokens_en_los_dos_temas():
+    guia = server.armar_guia("grafico")
+    assert ":root{" in guia
+    assert "prefers-color-scheme:dark" in guia
+    assert ':root[data-theme="dark"]' in guia
+    assert "fonts.googleapis.com/css2?family=JetBrains+Mono" in guia
+
+
+def test_guia_acepta_variantes_del_nombre():
+    assert server.armar_guia("Informe corto") == server.armar_guia("informe-corto")
+    assert server.armar_guia("Gráfico") == server.armar_guia("grafico")
+    assert server.armar_guia(" PRESENTACIÓN ") == server.armar_guia("presentacion")
+
+
+def test_guia_formato_desconocido_devuelve_la_lista():
+    texto = server.armar_guia("torta")
+    assert "«torta»" in texto
+    for formato in server.FORMATOS_GUIA:
+        assert formato in texto
+    assert len(texto.split()) < 60
+
+
+def test_guia_sin_texto_de_guia_en_el_codigo_y_sin_raya_larga():
+    for archivo in server.CARPETA_GUIA.glob("*.md"):
+        assert "—" not in archivo.read_text(encoding="utf-8"), archivo.name
+    assert {p.stem for p in server.CARPETA_GUIA.glob("*.md")} == {"comun", *server.FORMATOS_GUIA}
+
+
+def test_instrucciones_suman_solo_la_linea_de_la_guia():
+    import hashlib
+
+    assert LINEA_GUIA in server.INSTRUCCIONES
+    resto = server.INSTRUCCIONES.replace("\n" + LINEA_GUIA + "\n", "")
+    assert hashlib.sha256(resto.encode()).hexdigest() == INSTRUCCIONES_SIN_GUIA
+
+
+def test_guia_es_herramienta_de_solo_lectura():
+    import asyncio
+
+    from mcp import Client
+
+    async def correr():
+        async with Client(server.servidor) as c:
+            herramientas = {h.name: h for h in (await c.list_tools()).tools}
+            resultado = await c.call_tool("guia_de_presentacion", {"formato": "informe-corto"})
+            invalido = await c.call_tool("guia_de_presentacion", {"formato": "torta"})
+            return herramientas, resultado, invalido
+
+    herramientas, resultado, invalido = asyncio.run(correr())
+    anotaciones = herramientas["guia_de_presentacion"].annotations
+    assert anotaciones.read_only_hint and not anotaciones.destructive_hint
+    assert not resultado.is_error and "iar-informe-titular" in resultado.content[0].text
+    assert not invalido.is_error and "informe-corto" in invalido.content[0].text
