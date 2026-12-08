@@ -335,7 +335,21 @@ def test_la_raiz_sirve_la_pagina_y_no_pasa_por_la_capa(monkeypatch):
     assert respuesta.status_code == 200
     assert respuesta.headers["content-type"].startswith("text/html")
     assert "frame-ancestors 'none'" in respuesta.headers["content-security-policy"]
-    assert "Agregar a Claude" in respuesta.body.decode("utf-8")
+    assert "Agregalo a Claude" in respuesta.body.decode("utf-8")
+
+
+def test_pagina_de_instalacion_lleva_el_sistema_de_diseno_y_la_firma_de_tacito(monkeypatch):
+    monkeypatch.delenv("INDICES_AR_URL_PUBLICA", raising=False)
+    pagina = remoto.pagina_instalar()
+    assert remoto.LINK_SISTEMA_DE_DISENO == server.LINK_SISTEMA_DE_DISENO
+    assert f'href="{server.LINK_SISTEMA_DE_DISENO}"' in pagina
+    assert "Un producto de" in pagina and "<title id=\"firma-titulo\">Tácito</title>" in pagina
+    assert "Giliberto" not in pagina
+    assert "\u2014" not in pagina  # sin raya larga
+    assert "Consultá los datos del INDEC y del Banco Central desde Claude." in pagina
+    assert "Sin cuenta ni clave." in pagina
+    assert pagina.count('class="iar-ejemplo"') == 4
+    assert pagina.count("<details>") == 9
 
 
 # --------------------------------------------------------------------------- transporte
