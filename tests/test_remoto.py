@@ -306,8 +306,11 @@ def test_pagina_de_instalacion_sin_marcas_y_con_el_enlace_de_claude(monkeypatch)
         "https://claude.ai/customize/connectors?modal=add-custom-connector"
         "&amp;connectorName=Indices%20AR&amp;connectorUrl=https%3A%2F%2Findices.tacitolabs.com%2Fmcp"
     )
-    assert f'href="{enlace}"' in pagina
+    assert pagina.count(f'href="{enlace}" target="_blank" rel="noopener"') == 2  # Claude se abre en otra pestaña
     assert "claude mcp add --transport http indices-ar https://indices.tacitolabs.com/mcp" in pagina
+    assert "codex mcp add indices-ar --url https://indices.tacitolabs.com/mcp" in pagina
+    assert "opencode mcp add indices-ar --url https://indices.tacitolabs.com/mcp" in pagina
+    assert "Si el botón no abre la ventana" not in pagina
 
 
 def test_pagina_de_instalacion_toma_la_direccion_publica_del_entorno(monkeypatch):
@@ -346,10 +349,30 @@ def test_pagina_de_instalacion_lleva_el_sistema_de_diseno_y_la_firma_de_tacito(m
     assert "Un producto de" in pagina and "<title id=\"firma-titulo\">Tácito</title>" in pagina
     assert "Giliberto" not in pagina
     assert "\u2014" not in pagina  # sin raya larga
-    assert "Consultá los datos del INDEC y del Banco Central desde Claude." in pagina
+    assert '<h1 class="titulo-xl iar-barra">Índices AR</h1>' in pagina
+    assert "Consultá los datos del INDEC y del BCRA desde Claude." in pagina
+    assert "Para quién" in pagina and 'href="#para-quien"' in pagina and 'id="para-quien"' in pagina
+    assert "Cada pedido, al lado de lo que devuelve" not in pagina
     assert "Sin cuenta ni clave." in pagina
     assert pagina.count('class="iar-ejemplo"') == 4
     assert pagina.count("<details>") == 9
+    assert pagina.count('aria-label="Copiar el pedido"') == 5
+    assert 'href="mailto:indices@tacitolabs.com"' in pagina
+    assert f'href="{remoto.RUTA_INFORME_PDF.lstrip("/")}" download' in pagina
+
+
+def test_el_informe_de_ejemplo_se_descarga_en_pdf():
+    from mcp.server.mcpserver import MCPServer
+
+    nuevo = MCPServer("prueba")
+    remoto.registrar_pagina(nuevo)
+    (ruta,) = [r for r in nuevo._custom_starlette_routes if r.path == remoto.RUTA_INFORME_PDF]
+    assert "GET" in ruta.methods and "POST" not in ruta.methods
+    respuesta = asyncio.run(ruta.endpoint(None))
+    assert respuesta.status_code == 200
+    assert respuesta.headers["content-type"] == "application/pdf"
+    assert "attachment" in respuesta.headers["content-disposition"]
+    assert respuesta.body.startswith(b"%PDF-")
 
 
 # --------------------------------------------------------------------------- transporte
