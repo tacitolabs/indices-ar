@@ -30,6 +30,7 @@ import time
 import urllib.parse
 import zlib
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -377,6 +378,11 @@ NOMBRE_CONECTOR = "Indices AR"
 REPOSITORIO = "https://github.com/tacitolabs/indices-ar"
 # El mismo link que server.LINK_SISTEMA_DE_DISENO (un test lo compara). Se repite porque server importa este módulo.
 LINK_SISTEMA_DE_DISENO = "https://claude.ai/artifact/Tjtb4WZPs1uCiiDdZPbsPc"
+CONTACTO = "indices@tacitolabs.com"
+# El informe corto de la portada, en PDF: el ejemplo de guia/informe-corto.md impreso en A4. Viaja en guia/,
+# que el paquete del Lambda ya lleva entera.
+RUTA_INFORME_PDF = "/informe-ipc-octubre-2026.pdf"
+ARCHIVO_INFORME_PDF = Path(__file__).with_name("guia") / "ejemplos" / "informe-ipc-octubre-2026.pdf"
 
 CABECERAS_PAGINA = {
     "Cache-Control": "public, max-age=300",
@@ -419,7 +425,10 @@ def pagina_instalar(base: str | None = None) -> str:
         "__NOMBRE__": NOMBRE_CONECTOR,
         "__REPOSITORIO__": REPOSITORIO,
         "__SISTEMA__": LINK_SISTEMA_DE_DISENO,
+        "__CONTACTO__": CONTACTO,
         "__CLAUDE_CODE__": f"claude mcp add --transport http indices-ar {url_mcp}",
+        "__CODEX__": f"codex mcp add indices-ar --url {url_mcp}",
+        "__OPENCODE__": f"opencode mcp add indices-ar --url {url_mcp}",
     }
     salida = PAGINA
     for marca, valor in valores.items():
@@ -428,13 +437,22 @@ def pagina_instalar(base: str | None = None) -> str:
 
 
 def registrar_pagina(servidor: Any) -> None:
-    """Cuelga la página de instalación en la raíz del servidor HTTP. No pasa por la capa: no consume el límite."""
+    """Cuelga la página de instalación en la raíz y el PDF del informe de ejemplo. No pasan por la capa: no consumen el límite."""
     from starlette.requests import Request
-    from starlette.responses import HTMLResponse
+    from starlette.responses import HTMLResponse, Response
 
     @servidor.custom_route("/", methods=["GET"], include_in_schema=False)
     async def _pagina(pedido: Request) -> HTMLResponse:
         return HTMLResponse(pagina_instalar(), headers=CABECERAS_PAGINA)
+
+    @servidor.custom_route(RUTA_INFORME_PDF, methods=["GET"], include_in_schema=False)
+    async def _informe_pdf(pedido: Request) -> Response:
+        cabeceras = {
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": 'attachment; filename="indices-ar-ipc-octubre-2026.pdf"',
+        }
+        return Response(ARCHIVO_INFORME_PDF.read_bytes(), media_type="application/pdf", headers=cabeceras)
 
 
 PAGINA = r"""<!doctype html>
@@ -455,13 +473,13 @@ PAGINA = r"""<!doctype html>
 /* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
    Fuentes del sistema: la página no pide nada a otros servidores. */
 :root{--fondo:#f7f7f7;--superficie:#ececec;--hoja:#ffffff;--tinta:#121212;--tinta-2:#3d3d3d;--tinta-3:#666666;--filete:#d2d2d2;--sobre-tinta:#f7f7f7;
---serie-principal:#c93a17;--comparacion:#1d4f91;--referencia:#8a8a8a;--tacito:#2c6663;
+--serie-principal:#c93a17;--comparacion:#1d4f91;--referencia:#8a8a8a;--tacito:#2c6663;--realce:#dedede;
 --font-sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 --esp-1:4px;--esp-2:8px;--esp-3:12px;--esp-4:16px;--esp-6:24px;--esp-8:32px;--esp-12:48px;--esp-16:64px;
 --radio-pildora:999px;--radio-globo:14px;--filete-fino:1px;--filete-fuerte:1.5px;--barra-titulo:8px}
 @media (prefers-color-scheme:dark){:root{--fondo:#121212;--superficie:#1e1e1e;--hoja:#181818;--tinta:#ededed;--tinta-2:#c4c4c4;--tinta-3:#9a9a9a;--filete:#363636;--sobre-tinta:#121212;
---serie-principal:#ff7a52;--comparacion:#9aa5ff;--referencia:#8c8c8c;--tacito:#7fc0b7}}
+--serie-principal:#ff7a52;--comparacion:#9aa5ff;--referencia:#8c8c8c;--tacito:#7fc0b7;--realce:#2e2e2e}}
 html{-webkit-text-size-adjust:100%}
 body{margin:0}
 .iar{background:var(--fondo);color:var(--tinta);font-family:var(--font-sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -572,8 +590,10 @@ body{margin:0}
 .iar-ejemplo .iar-hoja > figure + .iar-hoja-pie{margin-top:var(--esp-4)}
 
 /* Agregarlo a mano */
+.iar-conectar{display:flex;flex-direction:column;gap:var(--esp-8)}
+.iar-conectar h3{margin-bottom:var(--esp-3)}
 .iar-campos{border-top:var(--filete-fino) solid var(--filete)}
-.iar-campo{display:grid;grid-template-columns:10em minmax(0,1fr) auto;gap:var(--esp-4);align-items:baseline;padding:var(--esp-3) 0;border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-campo{display:grid;grid-template-columns:10em minmax(0,1fr) auto;gap:var(--esp-4);align-items:center;padding:var(--esp-2) 0;border-bottom:var(--filete-fino) solid var(--filete)}
 .iar-campo dt{font-size:14px;color:var(--tinta-3)}
 .iar-campo code{font-family:var(--font-mono);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 
@@ -597,7 +617,9 @@ body{margin:0}
 .iar-nav-in{max-width:1120px;margin:0 auto;padding:var(--esp-3) var(--esp-16);display:flex;align-items:center;gap:var(--esp-8)}
 .iar-nav-links{display:flex;gap:var(--esp-6);font-size:14px;font-weight:500;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
 .iar-nav-links a{text-decoration:none;color:var(--tinta-2);white-space:nowrap;padding:var(--esp-1) 0}
-.iar-nav-links a:hover{color:var(--tinta);text-decoration:underline}
+.iar-nav-links a{border-bottom:2px solid transparent}
+.iar-nav-links a:hover{color:var(--tinta)}
+.iar-nav-links a[aria-current="true"]{color:var(--tinta);font-weight:600;border-bottom-color:var(--serie-principal)}
 .iar-nav-accion{flex:none}
 .iar [id]{scroll-margin-top:80px}
 html{scroll-behavior:smooth}
@@ -607,6 +629,19 @@ html{scroll-behavior:smooth}
 .iar-rotulo-chat{display:flex;align-items:center;gap:6px}
 .iar-rotulo-chat svg{width:16px;height:16px;fill:none;stroke:var(--serie-principal);stroke-width:2;stroke-linejoin:round}
 
+/* Botones de ícono: copiar y descargar */
+.iar-icono{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--tinta-3);cursor:pointer;flex:none}
+.iar-icono:hover{background:var(--realce);color:var(--tinta)}
+.iar-icono svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.iar-icono .i-listo{display:none}
+.iar-icono.listo .i-copiar{display:none}.iar-icono.listo .i-listo{display:block}.iar-icono.listo{color:var(--serie-principal)}
+.iar-icono--esquina{position:absolute;top:8px;right:8px}
+.iar-pedido,.iar-hoja{position:relative}
+.iar-pedido{padding-right:48px}
+.iar-hoja > .iar-icono--esquina{top:12px;right:12px}
+.iar-contacto-texto{color:var(--tinta-2);max-width:40em}
+.iar-contacto{display:flex;flex-wrap:wrap;align-items:center;gap:var(--esp-4);margin-top:var(--esp-4);font-size:24px;font-weight:700;letter-spacing:-.01em}
+.iar-contacto a{text-decoration-thickness:2px;text-underline-offset:5px;text-decoration-color:var(--serie-principal);overflow-wrap:anywhere}
 .compu .para-movil,.movil .para-compu{display:none}
 @media (max-width:860px){
  .iar-escena{grid-template-columns:minmax(0,1fr);grid-template-areas:"pedido" "resultado" "accion";grid-template-rows:auto;row-gap:var(--esp-6)}
@@ -639,7 +674,7 @@ html{scroll-behavior:smooth}
 <body class="iar">
 <header class="iar-nav"><div class="iar-nav-in">
 <a class="iar-logo" href="__URL_PAGINA__"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</a>
-<nav class="iar-nav-links" aria-label="Secciones de la página"><a href="#para-quien">Para quién</a><a class="iar-nav-amano" href="#a-mano">Agregarlo a mano</a><a href="#preguntas">Preguntas</a></nav>
+<nav class="iar-nav-links" aria-label="Secciones de la página"><a href="#para-quien">Para quién</a><a class="iar-nav-amano" href="#conectar">Conectar</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a></nav>
 <a class="iar-boton iar-boton--chico iar-nav-accion para-compu" href="__ENLACE__">Agregalo a Claude</a>
 </div></header>
 <div class="iar-pagina">
@@ -651,11 +686,12 @@ html{scroll-behavior:smooth}
 <div class="iar-escena">
 <div class="iar-escena-pedido">
 <p class="rotulo iar-rotulo-chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Le pedís a Claude</p>
-<blockquote class="iar-pedido"><p>Armame un informe corto sobre la inflación de octubre con el estilo de Índices AR.</p></blockquote>
+<blockquote class="iar-pedido"><p>Armame un informe corto sobre la inflación de octubre con el estilo de Índices AR.</p><button class="iar-icono iar-icono--esquina" type="button" data-copia="Armame un informe corto sobre la inflación de octubre con el estilo de Índices AR." aria-label="Copiar el pedido" title="Copiar el pedido"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></blockquote>
 <p class="iar-escena-flecha">Claude consulta al INDEC y te devuelve el informe.</p>
 </div>
 
 <article class="iar-hoja ic" aria-label="Ejemplo de resultado: informe corto del IPC de octubre de 2026">
+<a class="iar-icono iar-icono--esquina" href="informe-ipc-octubre-2026.pdf" download aria-label="Descargar el informe en PDF" title="Descargar el informe en PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></a>
 <div class="iar-barra"></div>
 <p class="ic-estado">Índice de precios al consumidor · octubre de 2026</p>
 <h2 class="ic-titular">La inflación mensual fue de 2,2% en octubre</h2>
@@ -707,7 +743,7 @@ html{scroll-behavior:smooth}
 
 <li class="iar-ejemplo">
 <div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V6M16 20v-7M2 20h20"/></svg>Economistas</h3><p>La serie oficial, lista para graficar.</p></div>
-<blockquote class="iar-pedido"><p>Generá una serie de la inflación mensual de los últimos doce meses.</p></blockquote>
+<blockquote class="iar-pedido"><p>Generá una serie de la inflación mensual de los últimos doce meses.</p><button class="iar-icono iar-icono--esquina" type="button" data-copia="Generá una serie de la inflación mensual de los últimos doce meses." aria-label="Copiar el pedido" title="Copiar el pedido"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">La inflación mensual llegó a 3,4% en marzo y en octubre fue de 2,2%</p>
 <p class="ej-sub">IPC nivel general, total del país, variación mensual en %. Noviembre de 2025 a octubre de 2026.</p>
@@ -736,7 +772,7 @@ html{scroll-behavior:smooth}
 
 <li class="iar-ejemplo">
 <div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17l6-6 4 4 8-9M15 6h5v5"/></svg>Analistas</h3><p>El tipo de cambio y las tasas del Banco Central, sin bajar planillas.</p></div>
-<blockquote class="iar-pedido"><p>Graficá el dólar mayorista de este año, con el promedio de cada mes.</p></blockquote>
+<blockquote class="iar-pedido"><p>Graficá el dólar mayorista de este año, con el promedio de cada mes.</p><button class="iar-icono iar-icono--esquina" type="button" data-copia="Graficá el dólar mayorista de este año, con el promedio de cada mes." aria-label="Copiar el pedido" title="Copiar el pedido"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">En promedio mensual, el dólar mayorista tocó su piso en abril y subió 13% hasta noviembre</p>
 <p class="ej-sub">Tipo de cambio mayorista de referencia (Comunicación A 3500), promedio mensual, pesos por dólar. Enero a noviembre de 2026.</p>
@@ -749,7 +785,7 @@ html{scroll-behavior:smooth}
 
 <li class="iar-ejemplo">
 <div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Investigadores</h3><p>Series largas, con sus advertencias y su fuente.</p></div>
-<blockquote class="iar-pedido"><p>Mostrame cómo evolucionó la pobreza desde 2016.</p></blockquote>
+<blockquote class="iar-pedido"><p>Mostrame cómo evolucionó la pobreza desde 2016.</p><button class="iar-icono iar-icono--esquina" type="button" data-copia="Mostrame cómo evolucionó la pobreza desde 2016." aria-label="Copiar el pedido" title="Copiar el pedido"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">La pobreza subió 4,1 puntos en el primer semestre de 2026 y llegó a 32,3%, dato provisorio</p>
 <p class="ej-sub">Personas bajo la línea de pobreza, 31 aglomerados urbanos, % por semestre. Segundo semestre de 2016 al primero de 2026.</p>
@@ -761,7 +797,7 @@ html{scroll-behavior:smooth}
 </li>
 <li class="iar-ejemplo">
 <div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l1.5-6h15L21 10M3 10h18M4 10v10h16V10M9 20v-5h6v5"/></svg>Gestión</h3><p>Precios por región para decidir con el dato oficial.</p></div>
-<blockquote class="iar-pedido"><p>Tenemos sucursales en varias regiones. ¿Cuánto subieron los precios en cada una en octubre?</p></blockquote>
+<blockquote class="iar-pedido"><p>Tenemos sucursales en varias regiones. ¿Cuánto subieron los precios en cada una en octubre?</p><button class="iar-icono iar-icono--esquina" type="button" data-copia="Tenemos sucursales en varias regiones. ¿Cuánto subieron los precios en cada una en octubre?" aria-label="Copiar el pedido" title="Copiar el pedido"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">En octubre, los precios subieron 2,6% en la región Pampeana y 1,5% en el Noreste</p>
 <p class="ej-sub">IPC nivel general por región, variación mensual en %. Octubre de 2026.</p>
@@ -782,17 +818,22 @@ html{scroll-behavior:smooth}
 </ul>
 </section>
 
-<section class="iar-seccion" aria-labelledby="a-mano">
-<div class="iar-seccion-cabeza"><div>
-<h2 class="titulo-m" id="a-mano">Agregarlo a mano</h2>
-<p class="iar-seccion-intro">Si el botón no abre la ventana, en Claude elegí agregar un conector personalizado y cargá estos datos.</p>
-</div></div>
+<section class="iar-seccion" aria-labelledby="conectar">
+<div class="iar-seccion-cabeza"><h2 class="titulo-m" id="conectar">Conectalo a tu IA</h2></div>
+<div class="iar-conectar">
+<div><h3 class="titulo-s">Agregar conector/plugin</h3>
 <dl class="iar-campos">
-<div class="iar-campo"><dt>Nombre</dt><dd>__NOMBRE__</dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__NOMBRE__">Copiar</button></dd></div>
-<div class="iar-campo"><dt>Dirección</dt><dd><code>__URL_MCP__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__URL_MCP__">Copiar</button></dd></div>
+<div class="iar-campo"><dt>Nombre</dt><dd>__NOMBRE__</dd><dd><button class="iar-icono" type="button" data-copia="__NOMBRE__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></dd></div>
+<div class="iar-campo"><dt>Dirección</dt><dd><code>__URL_MCP__</code></dd><dd><button class="iar-icono" type="button" data-copia="__URL_MCP__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></dd></div>
 <div class="iar-campo"><dt>Inicio de sesión</dt><dd>Ninguno</dd><dd></dd></div>
-<div class="iar-campo"><dt>En Claude Code</dt><dd><code>__CLAUDE_CODE__</code></dd><dd><button class="iar-boton iar-boton--secundario iar-boton--chico" type="button" data-copia="__CLAUDE_CODE__">Copiar</button></dd></div>
-</dl>
+</dl></div>
+<div><h3 class="titulo-s">En la terminal</h3>
+<dl class="iar-campos">
+<div class="iar-campo"><dt>Claude Code</dt><dd><code>__CLAUDE_CODE__</code></dd><dd><button class="iar-icono" type="button" data-copia="__CLAUDE_CODE__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></dd></div>
+<div class="iar-campo"><dt>Codex</dt><dd><code>__CODEX__</code></dd><dd><button class="iar-icono" type="button" data-copia="__CODEX__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></dd></div>
+<div class="iar-campo"><dt>OpenCode</dt><dd><code>__OPENCODE__</code></dd><dd><button class="iar-icono" type="button" data-copia="__OPENCODE__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></dd></div>
+</dl></div>
+</div>
 </section>
 
 <section class="iar-seccion" aria-labelledby="preguntas">
@@ -808,6 +849,12 @@ html{scroll-behavior:smooth}
 <details><summary>¿Funciona en el teléfono?</summary><p>Sí. Se agrega una sola vez desde la computadora, porque el link de Claude abre la web y no la app. Después queda en tu cuenta y lo usás también desde la app del teléfono.</p></details>
 <details><summary>¿Es oficial?</summary><p>No. Índices AR no es un producto oficial del INDEC ni del Banco Central. Es código abierto con licencia MIT y puede dejar de estar disponible sin aviso. Para uso intensivo, instalalo con tu propio token del INDEC: las instrucciones están en <a href="__REPOSITORIO__">el repositorio</a>.</p></details>
 </div>
+</section>
+
+<section class="iar-seccion" aria-labelledby="contacto">
+<div class="iar-seccion-cabeza"><h2 class="titulo-m" id="contacto">Contacto</h2></div>
+<p class="iar-contacto-texto">Para consultas, un dato que no coincide o una idea para el conector, escribinos.</p>
+<p class="iar-contacto"><a href="mailto:__CONTACTO__">__CONTACTO__</a><button class="iar-icono" type="button" data-copia="__CONTACTO__" aria-label="Copiar" title="Copiar"><svg class="i-copiar" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg><svg class="i-listo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button></p>
 </section>
 </main>
 
@@ -827,7 +874,21 @@ html{scroll-behavior:smooth}
   d.documentElement.classList.add(movil?'movil':'compu');
   var pagina=d.querySelector('link[rel=canonical]').href;
   var carrusel=d.getElementById('carrusel');
-  function avisar(b,texto){var antes=b.textContent;b.textContent=texto;setTimeout(function(){b.textContent=antes},1600)}
+  var enlaces=[].slice.call(d.querySelectorAll('.iar-nav-links a[href^="#"]'));
+  var marcas=enlaces.map(function(a){return d.getElementById(a.getAttribute('href').slice(1))});
+  var pendiente=false;
+  function marcarSeccion(){
+    pendiente=false;
+    var vigente=-1, alto=d.querySelector('.iar-nav').offsetHeight+120;
+    marcas.forEach(function(m,i){if(m&&m.getBoundingClientRect().top<=alto)vigente=i});
+    if(window.innerHeight+window.scrollY>=d.documentElement.scrollHeight-2)vigente=marcas.length-1;
+    enlaces.forEach(function(a,i){if(i===vigente)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});
+  }
+  window.addEventListener('scroll',function(){if(!pendiente){pendiente=true;requestAnimationFrame(marcarSeccion)}},{passive:true});
+  window.addEventListener('resize',marcarSeccion);
+  window.addEventListener('load',marcarSeccion);
+  marcarSeccion();
+  function avisar(b,texto){if(b.classList.contains('iar-icono')){if(texto==='Copiado'){b.classList.add('listo');setTimeout(function(){b.classList.remove('listo')},1600)}return}var antes=b.textContent;b.textContent=texto;setTimeout(function(){b.textContent=antes},1600)}
   function copiar(texto,b){
     function listo(){avisar(b,'Copiado')}
     function aLaVieja(){
