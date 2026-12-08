@@ -17,11 +17,11 @@ Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. L
 1. La inflación mensual fue de 2,2% en octubre
    Cifra: 2,2%. Leyenda: IPC, nivel general, total del país, variación mensual.
 2. Subió 0,3 pp respecto de septiembre
-   Gráfico de columnas: sep-26 1,9 en referencia, oct-26 2,2 en tinta.
+   Gráfico de columnas: sep-26 1,9 en referencia, oct-26 2,2 en serie-principal.
 3. En doce meses, los precios subieron 33,1%
    Cifra: 33,1%. Leyenda: variación interanual, respecto de octubre de 2025.
-4. Tres de las doce divisiones subieron más que el nivel general
-   Barras horizontales de las doce divisiones, nivel general en comparacion.
+4. Vivienda subió casi el doble que el nivel general
+   Barras horizontales de las doce divisiones: Vivienda en serie-principal, nivel general en comparacion.
 5. Límites de estos datos
    Cuadro corto: servicio, base del índice y fecha de consulta.
    Notas del orador: se usaron las variaciones publicadas por el INDEC, sin recalcular desde los índices.
