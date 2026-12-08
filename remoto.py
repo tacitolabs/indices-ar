@@ -449,7 +449,7 @@ PAGINA = r"""<!doctype html>
 <meta property="og:type" content="website">
 <meta property="og:url" content="__URL_PAGINA__">
 <meta property="og:title" content="Índices AR">
-<meta property="og:description" content="Consultá los datos del INDEC y del Banco Central desde Claude.">
+<meta property="og:description" content="Consultá los datos del INDEC y del BCRA desde Claude.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23c93a17'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
 <style>
 /* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
@@ -471,7 +471,8 @@ body{margin:0}
 .iar :where(a){color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .iar :focus-visible{outline:2px solid var(--tinta);outline-offset:2px}
 
-.titulo-l{font-size:60px;line-height:1.02;font-weight:800;letter-spacing:-.04em;text-wrap:balance}
+.titulo-xl{font-size:100px;line-height:.92;font-weight:800;letter-spacing:-.045em}
+.bajada{font-size:26px;line-height:1.3;font-weight:500;margin-top:var(--esp-6);max-width:34em;text-wrap:balance}
 .titulo-m{font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
 .titulo-s{font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em}
 .cuerpo{font-size:16px;line-height:1.5;font-weight:400}
@@ -542,14 +543,13 @@ body{margin:0}
 .iar-linea .valor{font-size:12px;font-weight:700;fill:var(--tinta)}
 
 /* Portada */
-.iar-pagina{max-width:1120px;margin:0 auto;padding:var(--esp-8) var(--esp-16) var(--esp-16)}
+.iar-pagina{max-width:1120px;margin:0 auto;padding:var(--esp-4) var(--esp-16) var(--esp-16)}
 .iar-portada{padding:var(--esp-12) 0 0}
-.iar-portada h1{max-width:15em}
-.iar-escena{margin-top:var(--esp-12);display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);grid-template-areas:"resultado pedido" "resultado accion";grid-template-rows:auto 1fr;column-gap:var(--esp-12);row-gap:var(--esp-8);align-items:start}
+.iar-escena{margin-top:var(--esp-12);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);grid-template-areas:"pedido resultado" "accion resultado";grid-template-rows:auto 1fr;column-gap:var(--esp-12);row-gap:var(--esp-8);align-items:start}
 .iar-escena > .iar-hoja{grid-area:resultado}
 .iar-escena-pedido{grid-area:pedido;display:flex;flex-direction:column;gap:var(--esp-3);padding-top:var(--esp-8)}
 .iar-escena-flecha{font-size:14px;line-height:1.4;color:var(--tinta-2);display:flex;gap:var(--esp-2);align-items:baseline}
-.iar-escena-flecha::before{content:"←";font-weight:700;color:var(--serie-principal)}
+.iar-escena-flecha::before{content:"→";font-weight:700;color:var(--serie-principal)}
 .iar-escena-accion{grid-area:accion;border-top:var(--filete-fuerte) solid var(--tinta);padding-top:var(--esp-6)}
 .iar-escena-accion .cuerpo{color:var(--tinta-2);margin-bottom:var(--esp-4)}
 .iar-acciones{display:flex;flex-wrap:wrap;gap:var(--esp-3)}
@@ -564,6 +564,8 @@ body{margin:0}
 .iar-ejemplo{flex:0 0 min(410px,84vw);scroll-snap-align:start;display:flex;flex-direction:column;gap:var(--esp-3)}
 .iar-ejemplo .iar-hoja{flex:1;padding:var(--esp-4) var(--esp-4) var(--esp-3);display:flex;flex-direction:column}
 .iar-ejemplo .iar-hoja > figure{flex:1}
+.iar-rol{display:flex;flex-direction:column;gap:2px;padding-bottom:var(--esp-1)}
+.iar-rol p{font-size:14px;line-height:1.4;color:var(--tinta-2);min-height:2.8em}
 .ej-titulo{font-size:16px;line-height:1.25;font-weight:700;letter-spacing:-.01em}
 .ej-sub{font-size:11.5px;line-height:1.35;color:var(--tinta-3);margin:3px 0 var(--esp-4)}
 .iar-ejemplo .iar-hoja-pie{margin-top:auto}
@@ -590,6 +592,21 @@ body{margin:0}
 .iar-tacito{display:flex;align-items:center;gap:var(--esp-2);font-size:13px;color:var(--tinta-2);white-space:nowrap}
 .iar-tacito svg{height:19px;width:auto;--ink:var(--tinta);--accent:var(--tacito)}
 
+/* Barra de navegación fija */
+.iar-nav{position:sticky;top:0;z-index:10;background:var(--fondo);border-bottom:var(--filete-fino) solid var(--filete)}
+.iar-nav-in{max-width:1120px;margin:0 auto;padding:var(--esp-3) var(--esp-16);display:flex;align-items:center;gap:var(--esp-8)}
+.iar-nav-links{display:flex;gap:var(--esp-6);font-size:14px;font-weight:500;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.iar-nav-links a{text-decoration:none;color:var(--tinta-2);white-space:nowrap;padding:var(--esp-1) 0}
+.iar-nav-links a:hover{color:var(--tinta);text-decoration:underline}
+.iar-nav-accion{flex:none}
+.iar [id]{scroll-margin-top:80px}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.iar-rol-ico{width:22px;height:22px;flex:none;fill:none;stroke:var(--serie-principal);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iar-rol .titulo-s{display:flex;align-items:center;gap:var(--esp-2)}
+.iar-rotulo-chat{display:flex;align-items:center;gap:6px}
+.iar-rotulo-chat svg{width:16px;height:16px;fill:none;stroke:var(--serie-principal);stroke-width:2;stroke-linejoin:round}
+
 .compu .para-movil,.movil .para-compu{display:none}
 @media (max-width:860px){
  .iar-escena{grid-template-columns:minmax(0,1fr);grid-template-areas:"pedido" "resultado" "accion";grid-template-rows:auto;row-gap:var(--esp-6)}
@@ -598,8 +615,13 @@ body{margin:0}
 }
 @media (max-width:640px){
  .iar-pagina{padding:var(--esp-6) var(--esp-4) var(--esp-12)}
+ .iar-nav-in{padding:var(--esp-3) var(--esp-4);gap:var(--esp-4)}
+ .iar-nav-links{gap:var(--esp-4);font-size:13.5px}
+ .iar-nav-accion{display:none}
+ .iar-nav-amano{display:none}
  .iar-portada{padding-top:var(--esp-8)}
- .titulo-l{font-size:38px;line-height:1.05;letter-spacing:-.035em}
+ .titulo-xl{font-size:60px;line-height:.95;letter-spacing:-.04em}
+ .bajada{font-size:20px}
  .iar-escena{margin-top:var(--esp-8)}
  .iar-hoja{padding:var(--esp-4)}
  .ic-titular{font-size:22px}
@@ -615,15 +637,20 @@ body{margin:0}
 </style>
 </head>
 <body class="iar">
+<header class="iar-nav"><div class="iar-nav-in">
+<a class="iar-logo" href="__URL_PAGINA__"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</a>
+<nav class="iar-nav-links" aria-label="Secciones de la página"><a href="#para-quien">Para quién</a><a class="iar-nav-amano" href="#a-mano">Agregarlo a mano</a><a href="#preguntas">Preguntas</a></nav>
+<a class="iar-boton iar-boton--chico iar-nav-accion para-compu" href="__ENLACE__">Agregalo a Claude</a>
+</div></header>
 <div class="iar-pagina">
-<header><span class="iar-logo"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</span></header>
 <main>
 <section class="iar-portada">
-<h1 class="titulo-l iar-barra">Consultá los datos del INDEC y del Banco Central desde Claude.</h1>
+<h1 class="titulo-xl iar-barra">Índices AR</h1>
+<p class="bajada">Consultá los datos del INDEC y del BCRA desde Claude.</p>
 
 <div class="iar-escena">
 <div class="iar-escena-pedido">
-<p class="rotulo">Le pedís a Claude</p>
+<p class="rotulo iar-rotulo-chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Le pedís a Claude</p>
 <blockquote class="iar-pedido"><p>Armame un informe corto sobre la inflación de octubre con el estilo de Índices AR.</p></blockquote>
 <p class="iar-escena-flecha">Claude consulta al INDEC y te devuelve el informe.</p>
 </div>
@@ -671,17 +698,15 @@ body{margin:0}
 </div>
 </section>
 
-<section class="iar-seccion" aria-labelledby="ejemplos">
+<section class="iar-seccion" aria-labelledby="para-quien">
 <div class="iar-seccion-cabeza">
-<div>
-<h2 class="titulo-m" id="ejemplos">Ejemplos</h2>
-<p class="iar-seccion-intro">Cada pedido, al lado de lo que devuelve. Armados con el estilo de Índices AR y datos del conector al 8 de diciembre de 2026.</p>
+<h2 class="titulo-m" id="para-quien">Para quién</h2>
+<div class="iar-acciones iar-flechas"><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="-1" aria-label="Anterior">←</button><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="1" aria-label="Siguiente">→</button></div>
 </div>
-<div class="iar-acciones iar-flechas"><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="-1" aria-label="Ejemplo anterior">←</button><button class="iar-boton iar-boton--secundario iar-boton--flecha" type="button" data-mover="1" aria-label="Ejemplo siguiente">→</button></div>
-</div>
-<ul class="iar-ejemplos" id="carrusel" tabindex="0" aria-label="Ejemplos de pedidos y resultados">
+<ul class="iar-ejemplos" id="carrusel" tabindex="0" aria-label="Para quién es, con un ejemplo de pedido y resultado para cada uno">
 
 <li class="iar-ejemplo">
+<div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V6M16 20v-7M2 20h20"/></svg>Economistas</h3><p>La serie oficial, lista para graficar.</p></div>
 <blockquote class="iar-pedido"><p>Generá una serie de la inflación mensual de los últimos doce meses.</p></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">La inflación mensual llegó a 3,4% en marzo y en octubre fue de 2,2%</p>
@@ -708,8 +733,35 @@ body{margin:0}
 </div>
 </li>
 
+
 <li class="iar-ejemplo">
-<blockquote class="iar-pedido"><p>¿Cuánto fue la inflación de octubre en cada región?</p></blockquote>
+<div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17l6-6 4 4 8-9M15 6h5v5"/></svg>Analistas</h3><p>El tipo de cambio y las tasas del Banco Central, sin bajar planillas.</p></div>
+<blockquote class="iar-pedido"><p>Graficá el dólar mayorista de este año, con el promedio de cada mes.</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">En promedio mensual, el dólar mayorista tocó su piso en abril y subió 13% hasta noviembre</p>
+<p class="ej-sub">Tipo de cambio mayorista de referencia (Comunicación A 3500), promedio mensual, pesos por dólar. Enero a noviembre de 2026.</p>
+<figure role="img" aria-label="Línea del promedio mensual: 1.449 pesos en enero, piso de 1.381 en abril y 1.567 en noviembre.">
+<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="116.0" y2="116.0"/><text class="eje" x="360" y="112.0" text-anchor="end">1.400</text><line class="grilla" x1="0" x2="360" y1="68.0" y2="68.0"/><text class="eje" x="360" y="64.0" text-anchor="end">1.500</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="360" y="16.0" text-anchor="end">1.600</text><polyline class="trazo" points="14.0,92.3 43.0,111.4 72.0,117.8 101.0,124.9 130.0,117.3 159.0,91.9 188.0,74.2 217.0,68.0 246.0,61.3 275.0,56.0 304.0,35.9"/><circle class="punto" cx="14.0" cy="92.3" r="3.5"/><text class="valor" x="14.0" y="82.3" text-anchor="start">1.449</text><circle class="punto" cx="101.0" cy="124.9" r="3.5"/><text class="valor" x="101.0" y="142.9" text-anchor="middle">1.381</text><circle class="punto" cx="304.0" cy="35.9" r="3.5"/><text class="valor" x="304.0" y="25.9" text-anchor="end">1.567</text><text class="eje" x="14.0" y="168" text-anchor="middle">E</text><text class="eje" x="43.0" y="168" text-anchor="middle">F</text><text class="eje" x="72.0" y="168" text-anchor="middle">M</text><text class="eje" x="101.0" y="168" text-anchor="middle">A</text><text class="eje" x="130.0" y="168" text-anchor="middle">M</text><text class="eje" x="159.0" y="168" text-anchor="middle">J</text><text class="eje" x="188.0" y="168" text-anchor="middle">J</text><text class="eje" x="217.0" y="168" text-anchor="middle">A</text><text class="eje" x="246.0" y="168" text-anchor="middle">S</text><text class="eje" x="275.0" y="168" text-anchor="middle">O</text><text class="eje" x="304.0" y="168" text-anchor="middle">N</text></svg>
+</figure>
+<p class="iar-hoja-pie">Fuente: BCRA, API de Estadísticas Monetarias, variable 5.</p>
+</div>
+</li>
+
+<li class="iar-ejemplo">
+<div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>Investigadores</h3><p>Series largas, con sus advertencias y su fuente.</p></div>
+<blockquote class="iar-pedido"><p>Mostrame cómo evolucionó la pobreza desde 2016.</p></blockquote>
+<div class="iar-hoja">
+<p class="ej-titulo">La pobreza subió 4,1 puntos en el primer semestre de 2026 y llegó a 32,3%, dato provisorio</p>
+<p class="ej-sub">Personas bajo la línea de pobreza, 31 aglomerados urbanos, % por semestre. Segundo semestre de 2016 al primero de 2026.</p>
+<figure role="img" aria-label="Línea semestral de la pobreza en personas: 30,3% en el segundo semestre de 2016, pico de 52,9% en el primer semestre de 2024, 28,2% en el segundo semestre de 2025 y 32,3% en el primer semestre de 2026, dato provisorio.">
+<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="100.0" y2="100.0"/><text class="eje" x="0" y="96.0">20%</text><line class="grilla" x1="0" x2="360" y1="60.0" y2="60.0"/><text class="eje" x="0" y="56.0">40%</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="0" y="16.0">60%</text><line class="base" x1="0" x2="360" y1="140" y2="140"/><polyline class="trazo" points="40.0,79.4 54.6,82.8 69.3,88.6 83.9,85.4 98.5,76.0 113.2,69.2 127.8,69.0 142.4,58.2 157.1,56.0 171.7,58.8 186.3,65.4 200.9,67.0 215.6,61.6 230.2,59.8 244.8,56.6 259.5,34.2 274.1,63.8 288.7,76.8 303.4,83.6"/><line class="trazo trazo--provisorio" x1="303.4" y1="83.6" x2="318.0" y2="75.4"/><circle class="punto" cx="40.0" cy="79.4" r="3.5"/><text class="valor" x="40.0" y="69.4" text-anchor="middle">30,3</text><circle class="punto" cx="259.5" cy="34.2" r="3.5"/><text class="valor" x="259.5" y="24.2" text-anchor="middle">52,9</text><circle class="punto" cx="318.0" cy="75.4" r="3.5"/><text class="valor" x="326.0" y="79.4" text-anchor="start">32,3*</text><text class="eje" x="54.6" y="160" text-anchor="middle">2017</text><text class="eje" x="142.4" y="160" text-anchor="middle">2020</text><text class="eje" x="230.2" y="160" text-anchor="middle">2023</text><text class="eje" x="318.0" y="160" text-anchor="middle">2026</text></svg>
+</figure>
+<p class="iar-hoja-pie">* Dato provisorio. Los segundos semestres de 2019 y 2020 no incluyen un aglomerado cada uno. Fuente: INDEC, Encuesta Permanente de Hogares. Catálogo API-INDEC, servicio «pobreza_eph».</p>
+</div>
+</li>
+<li class="iar-ejemplo">
+<div class="iar-rol"><h3 class="titulo-s"><svg class="iar-rol-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l1.5-6h15L21 10M3 10h18M4 10v10h16V10M9 20v-5h6v5"/></svg>Gestión</h3><p>Precios por región para decidir con el dato oficial.</p></div>
+<blockquote class="iar-pedido"><p>Tenemos sucursales en varias regiones. ¿Cuánto subieron los precios en cada una en octubre?</p></blockquote>
 <div class="iar-hoja">
 <p class="ej-titulo">En octubre, los precios subieron 2,6% en la región Pampeana y 1,5% en el Noreste</p>
 <p class="ej-sub">IPC nivel general por región, variación mensual en %. Octubre de 2026.</p>
@@ -725,30 +777,6 @@ body{margin:0}
 </div>
 </figure>
 <p class="iar-hoja-pie">Fuente: INDEC, IPC. Catálogo API-INDEC, servicio «ipc_nacional».</p>
-</div>
-</li>
-
-<li class="iar-ejemplo">
-<blockquote class="iar-pedido"><p>Graficá el dólar mayorista de este año, con el promedio de cada mes.</p></blockquote>
-<div class="iar-hoja">
-<p class="ej-titulo">En promedio mensual, el dólar mayorista tocó su piso en abril y subió 13% hasta noviembre</p>
-<p class="ej-sub">Tipo de cambio mayorista de referencia (Comunicación A 3500), promedio mensual, pesos por dólar. Enero a noviembre de 2026.</p>
-<figure role="img" aria-label="Línea del promedio mensual: 1.449 pesos en enero, piso de 1.381 en abril y 1.567 en noviembre.">
-<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="116.0" y2="116.0"/><text class="eje" x="360" y="112.0" text-anchor="end">1.400</text><line class="grilla" x1="0" x2="360" y1="68.0" y2="68.0"/><text class="eje" x="360" y="64.0" text-anchor="end">1.500</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="360" y="16.0" text-anchor="end">1.600</text><polyline class="trazo" points="14.0,92.3 43.0,111.4 72.0,117.8 101.0,124.9 130.0,117.3 159.0,91.9 188.0,74.2 217.0,68.0 246.0,61.3 275.0,56.0 304.0,35.9"/><circle class="punto" cx="14.0" cy="92.3" r="3.5"/><text class="valor" x="14.0" y="82.3" text-anchor="start">1.449</text><circle class="punto" cx="101.0" cy="124.9" r="3.5"/><text class="valor" x="101.0" y="142.9" text-anchor="middle">1.381</text><circle class="punto" cx="304.0" cy="35.9" r="3.5"/><text class="valor" x="304.0" y="25.9" text-anchor="end">1.567</text><text class="eje" x="14.0" y="168" text-anchor="middle">E</text><text class="eje" x="43.0" y="168" text-anchor="middle">F</text><text class="eje" x="72.0" y="168" text-anchor="middle">M</text><text class="eje" x="101.0" y="168" text-anchor="middle">A</text><text class="eje" x="130.0" y="168" text-anchor="middle">M</text><text class="eje" x="159.0" y="168" text-anchor="middle">J</text><text class="eje" x="188.0" y="168" text-anchor="middle">J</text><text class="eje" x="217.0" y="168" text-anchor="middle">A</text><text class="eje" x="246.0" y="168" text-anchor="middle">S</text><text class="eje" x="275.0" y="168" text-anchor="middle">O</text><text class="eje" x="304.0" y="168" text-anchor="middle">N</text></svg>
-</figure>
-<p class="iar-hoja-pie">Fuente: BCRA, API de Estadísticas Monetarias, variable 5.</p>
-</div>
-</li>
-
-<li class="iar-ejemplo">
-<blockquote class="iar-pedido"><p>Mostrame cómo evolucionó la pobreza desde 2016.</p></blockquote>
-<div class="iar-hoja">
-<p class="ej-titulo">La pobreza subió 4,1 puntos en el primer semestre de 2026 y llegó a 32,3%, dato provisorio</p>
-<p class="ej-sub">Personas bajo la línea de pobreza, 31 aglomerados urbanos, % por semestre. Segundo semestre de 2016 al primero de 2026.</p>
-<figure role="img" aria-label="Línea semestral de la pobreza en personas: 30,3% en el segundo semestre de 2016, pico de 52,9% en el primer semestre de 2024, 28,2% en el segundo semestre de 2025 y 32,3% en el primer semestre de 2026, dato provisorio.">
-<svg class="iar-linea" viewBox="0 0 360 172" aria-hidden="true"><line class="grilla" x1="0" x2="360" y1="100.0" y2="100.0"/><text class="eje" x="0" y="96.0">20%</text><line class="grilla" x1="0" x2="360" y1="60.0" y2="60.0"/><text class="eje" x="0" y="56.0">40%</text><line class="grilla" x1="0" x2="360" y1="20.0" y2="20.0"/><text class="eje" x="0" y="16.0">60%</text><line class="base" x1="0" x2="360" y1="140" y2="140"/><polyline class="trazo" points="14.0,79.4 30.0,82.8 46.0,88.6 62.0,85.4 78.0,76.0 94.0,69.2 110.0,69.0 126.0,58.2 142.0,56.0 158.0,58.8 174.0,65.4 190.0,67.0 206.0,61.6 222.0,59.8 238.0,56.6 254.0,34.2 270.0,63.8 286.0,76.8 302.0,83.6"/><line class="trazo trazo--provisorio" x1="302.0" y1="83.6" x2="318.0" y2="75.4"/><circle class="punto" cx="14.0" cy="79.4" r="3.5"/><text class="valor" x="10.0" y="97.4" text-anchor="start">30,3</text><circle class="punto" cx="254.0" cy="34.2" r="3.5"/><text class="valor" x="254.0" y="24.2" text-anchor="middle">52,9</text><circle class="punto" cx="318.0" cy="75.4" r="3.5"/><text class="valor" x="326.0" y="79.4" text-anchor="start">32,3*</text><text class="eje" x="30.0" y="160" text-anchor="middle">2017</text><text class="eje" x="126.0" y="160" text-anchor="middle">2020</text><text class="eje" x="222.0" y="160" text-anchor="middle">2023</text><text class="eje" x="318.0" y="160" text-anchor="middle">2026</text></svg>
-</figure>
-<p class="iar-hoja-pie">* Dato provisorio. Los segundos semestres de 2019 y 2020 no incluyen un aglomerado cada uno. Fuente: INDEC, Encuesta Permanente de Hogares. Catálogo API-INDEC, servicio «pobreza_eph».</p>
 </div>
 </li>
 </ul>

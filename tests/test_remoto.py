@@ -346,7 +346,10 @@ def test_pagina_de_instalacion_lleva_el_sistema_de_diseno_y_la_firma_de_tacito(m
     assert "Un producto de" in pagina and "<title id=\"firma-titulo\">Tácito</title>" in pagina
     assert "Giliberto" not in pagina
     assert "\u2014" not in pagina  # sin raya larga
-    assert "Consultá los datos del INDEC y del Banco Central desde Claude." in pagina
+    assert '<h1 class="titulo-xl iar-barra">Índices AR</h1>' in pagina
+    assert "Consultá los datos del INDEC y del BCRA desde Claude." in pagina
+    assert "Para quién" in pagina and 'href="#para-quien"' in pagina and 'id="para-quien"' in pagina
+    assert "Cada pedido, al lado de lo que devuelve" not in pagina
     assert "Sin cuenta ni clave." in pagina
     assert pagina.count('class="iar-ejemplo"') == 4
     assert pagina.count("<details>") == 9
