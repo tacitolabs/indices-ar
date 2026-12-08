@@ -306,7 +306,7 @@ def test_pagina_de_instalacion_sin_marcas_y_con_el_enlace_de_claude(monkeypatch)
         "https://claude.ai/customize/connectors?modal=add-custom-connector"
         "&amp;connectorName=Indices%20AR&amp;connectorUrl=https%3A%2F%2Findices.tacitolabs.com%2Fmcp"
     )
-    assert f'href="{enlace}"' in pagina
+    assert pagina.count(f'href="{enlace}" target="_blank" rel="noopener"') == 2  # Claude se abre en otra pestaña
     assert "claude mcp add --transport http indices-ar https://indices.tacitolabs.com/mcp" in pagina
     assert "codex mcp add indices-ar --url https://indices.tacitolabs.com/mcp" in pagina
     assert "opencode mcp add indices-ar --url https://indices.tacitolabs.com/mcp" in pagina

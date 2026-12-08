@@ -675,7 +675,7 @@ html{scroll-behavior:smooth}
 <header class="iar-nav"><div class="iar-nav-in">
 <a class="iar-logo" href="__URL_PAGINA__"><svg class="iar-ico" viewBox="0 0 24 24" aria-hidden="true"><rect class="f" width="24" height="24" rx="3"/><rect class="g" x="10" y="9.5" width="4" height="10.5"/><path class="a" d="M10.4 7.3 15.6 3.6" stroke-width="2.7"/></svg>Índices AR</a>
 <nav class="iar-nav-links" aria-label="Secciones de la página"><a href="#para-quien">Para quién</a><a class="iar-nav-amano" href="#conectar">Conectar</a><a href="#preguntas">Preguntas</a><a href="#contacto">Contacto</a></nav>
-<a class="iar-boton iar-boton--chico iar-nav-accion para-compu" href="__ENLACE__">Agregalo a Claude</a>
+<a class="iar-boton iar-boton--chico iar-nav-accion para-compu" href="__ENLACE__" target="_blank" rel="noopener">Agregalo a Claude</a>
 </div></header>
 <div class="iar-pagina">
 <main>
@@ -722,7 +722,7 @@ html{scroll-behavior:smooth}
 
 <div class="iar-escena-accion">
 <div class="para-compu">
-<div class="iar-acciones"><a class="iar-boton" href="__ENLACE__">Agregalo a Claude</a></div>
+<div class="iar-acciones"><a class="iar-boton" href="__ENLACE__" target="_blank" rel="noopener">Agregalo a Claude</a></div>
 <p class="iar-boton-nota">Sin cuenta ni clave.</p>
 </div>
 <div class="para-movil">
