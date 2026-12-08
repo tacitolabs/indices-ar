@@ -22,7 +22,7 @@ IPC, nivel general, total del país. Octubre de 2026.
 
 Puntos principales
 - El IPC nacional registró en octubre de 2026 una variación de 2,2% respecto de septiembre.
-- La variación mensual subió 0,3 pp: en septiembre había sido de 1,9%.
+- La variación mensual pasó de 1,9% en septiembre a 2,2% en octubre.
 - En los últimos doce meses, los precios subieron 33,1%; desde diciembre de 2025, 26,3%.
 - Vivienda fue la división de mayor aumento, con 4,2%: casi el doble que el nivel general.
 
