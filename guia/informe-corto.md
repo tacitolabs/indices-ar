@@ -1,18 +1,18 @@
 ## Formato: informe corto
 
-Para dar a conocer un dato nuevo, como un comunicado. Una pantalla, de 150 a 250 palabras.
+Para comunicar un dato nuevo. Una pantalla, de 150 a 250 palabras.
 
 1. Barra de título y línea de estado: indicador y período, y «Estimación preliminar» si corresponde.
 2. Titular-oración con el dato principal.
 3. Subtítulo: indicador, región, unidad y período.
-4. Hasta tres cifras: para precios, mensual, interanual y acumulada, cada una con su leyenda y, si hace falta, «▲ +0,3 pp».
+4. Hasta tres cifras: para precios, mensual, interanual y acumulada, cada una con su leyenda y, si hace falta, «▲ desde 1,9%».
 5. Un gráfico, a veces dos.
 6. Hasta tres destacados de una oración cada uno.
 7. Notas, fuente, fecha del próximo dato si se conoce, y el pie.
 
 ## Ejemplo armado
 
-Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. Las de una pieza real salen de una consulta nueva. Va en una página con los tokens de arriba.
+Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 08/12/2026; las de una pieza real salen de una consulta nueva. Va con los tokens de arriba.
 
 ```html
 <style>
@@ -48,7 +48,7 @@ Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. L
 <h1 class="iar-informe-titular">La inflación mensual fue de 2,2% en octubre</h1>
 <p class="iar-informe-sub">Nivel general, total del país, variación porcentual.</p>
 <div class="iar-cifras">
-<div class="iar-cifra iar-cifra--principal"><p class="cifra-l">2,2%</p><p class="iar-cifra-leyenda">Mensual, respecto de septiembre</p><p class="iar-dir">▲ +0,3 pp</p></div>
+<div class="iar-cifra iar-cifra--principal"><p class="cifra-l">2,2%</p><p class="iar-cifra-leyenda">Mensual, respecto de septiembre</p><p class="iar-dir">▲ desde 1,9%</p></div>
 <div class="iar-cifra"><p class="cifra-l">33,1%</p><p class="iar-cifra-leyenda">Interanual, respecto de octubre de 2025</p></div>
 <div class="iar-cifra"><p class="cifra-l">26,3%</p><p class="iar-cifra-leyenda">Acumulada desde diciembre de 2025</p></div>
 </div>
@@ -69,11 +69,11 @@ Cifras de ejemplo: el IPC de octubre de 2026 según el conector el 07/12/2026. L
 <div class="iar-barra-fila iar-barra-fila--referencia"><span class="iar-barra-rotulo">Bebidas alcohólicas y tabaco</span><div class="iar-barra-pista"><div class="iar-barra-marca" style="width:19%"></div></div><span class="iar-barra-valor">0,8</span></div>
 </div></figure>
 <ul class="iar-destacados">
-<li>La variación mensual subió 0,3 pp respecto de septiembre, cuando fue de 1,9%.</li>
+<li>La variación mensual pasó de 1,9% en septiembre a 2,2% en octubre.</li>
 <li>Los servicios aumentaron 2,7% y los bienes, 1,9%.</li>
 <li>La de menor aumento fue Bebidas alcohólicas y tabaco (0,8%).</li>
 </ul>
-<footer class="iar-pie"><p>Fuente: INDEC, Índice de precios al consumidor (IPC), base diciembre 2016 = 100. Catálogo API-INDEC, servicio «ipc_nacional». Consulta del 07/12/2026.</p><p>Índices AR no es un producto oficial del INDEC ni del BCRA.</p><p class="iar-firma">Elaborado por [nombre de quien lo arma]</p></footer>
+<footer class="iar-pie"><p>Fuente: INDEC, Índice de precios al consumidor (IPC), base diciembre 2016 = 100. Catálogo API-INDEC, servicio «ipc_nacional». Consulta del 08/12/2026.</p><p>Índices AR no es un producto oficial del INDEC ni del BCRA.</p><p class="iar-firma">Elaborado por [nombre de quien lo arma]</p></footer>
 </article>
 </body>
 ```

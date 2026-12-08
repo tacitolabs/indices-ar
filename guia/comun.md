@@ -77,4 +77,4 @@ Filetes en lugar de cajas: `filete-fuerte` en `tinta` bajo encabezados, sobre to
 
 **Cuánta lectura lleva un dato.** Si el número es la noticia, alcanza con el número. Si agregás lectura, es de uno de tres tipos: qué componente lo explica (la incidencia, o el extremo y cuánto se separa), contra qué se compara (el período anterior, otra región, otra serie) o una salvedad de calidad (provisorio, cambio de metodología). Sin causas que el dato no prueba, sin pronósticos y sin valoraciones. «Debido a» solo con el vínculo demostrado; «significativo» solo en sentido estadístico.
 
-**Diferencias entre tasas en pp**: de 40% a 50% son 10 pp. **Pesos**: nominales o reales, siempre dicho. **Provisorio**: asterisco en el dato, una línea de estado («Dato provisorio, sujeto a revisión») y la fecha del próximo dato si se conoce.
+**Diferencias entre tasas en pp**: de 40% a 50% son 10 pp. No restes variaciones publicadas, que vienen redondeadas: «pasó de 1,9% a 2,2%». **Pesos**: nominales o reales, siempre dicho. **Provisorio**: asterisco en el dato, una línea de estado («Dato provisorio, sujeto a revisión») y la fecha del próximo dato si se conoce.
