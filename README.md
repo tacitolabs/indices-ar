@@ -84,12 +84,15 @@ INDEC_ENV_FILE=/ruta/a/tu/.env uv run server.py --http --puerto 8000
 # queda en http://127.0.0.1:8000/mcp
 ```
 
-Usa Streamable HTTP sin estado y responde en JSON. En este modo se activan dos cosas que por stdio no corren:
+Usa Streamable HTTP sin estado y responde en JSON. En este modo se activan cosas que por stdio no corren:
 
 - **Caché** por consulta: una hora para los datos del INDEC, 15 minutos para el BCRA y seis horas para el catálogo y la lista de variables. Por defecto vive en memoria; con `INDICES_AR_CACHE=dynamodb` e `INDICES_AR_TABLA=<tabla>` se comparte en una tabla de DynamoDB (necesita `boto3`).
 - **Límite de uso:** 60 llamadas por minuto y 3000 por día en total, 30 por minuto por IP y 20 pedidos por minuto al INDEC después de la caché. Se ajustan con `INDICES_AR_LIMITE_MINUTO`, `INDICES_AR_LIMITE_DIA`, `INDICES_AR_LIMITE_IP_MINUTO` e `INDICES_AR_LIMITE_INDEC_MINUTO`. Al superarlo, la herramienta contesta «Límite de uso alcanzado; probá de nuevo en un minuto» y el servidor sigue atendiendo.
+- **Tiempo máximo por llamada:** 25 segundos, reintentos incluidos (`INDICES_AR_PRESUPUESTO_S`). Medio segundo antes de que venza, la herramienta contesta «La fuente no respondió en 25 segundos. Probá de nuevo en un minuto.» Cada intento contra el INDEC o el BCRA espera hasta 10 segundos.
+- **Fuente caída:** si un pedido al INDEC o al BCRA cortó por tiempo, o una consulta agotó sus tres intentos sin poder conectar, durante 30 segundos (`INDICES_AR_FUENTE_CAIDA_S`), lo que no está en la caché se contesta al instante con «El INDEC no está respondiendo; probá en un minuto» (o el BCRA), sin llamarla. La otra fuente sigue andando. La marca vive en el mismo backend que la caché y se borra cuando la fuente vuelve a contestar.
+- **Backend lento:** cada operación con la caché tiene un tope de 2 segundos (y el cliente de DynamoDB, timeouts de 2 y 3 segundos con un reintento). Si no contesta, la consulta sigue sin caché y el proceso deja de consultarla por 30 segundos.
 
-Cada llamada deja una línea JSON en la salida de errores con la herramienta, el servicio o la variable, si salió de la caché, la duración y el estado. No guarda el texto de la consulta, la IP ni el token.
+Cada llamada deja una línea JSON `inicio` al empezar y una `llamada` al terminar, en la salida de errores, con la herramienta (`desconocida` si no es una de las registradas), el servicio (`invalido` si no tiene el formato de un identificador del catálogo) o la variable, si salió de la caché, la duración y el estado. Cada pedido a una fuente deja una línea `pedido_fuente` con la fuente, el servicio o la ruta (sin la consulta), la duración, el estado HTTP, el número de intento y el resultado. No guarda el texto de la consulta, la IP ni el token.
 
 Con `--host 127.0.0.1` (el valor por defecto) el servidor sólo acepta pedidos dirigidos a `localhost`. Detrás de un proxy o de un servicio en la nube hay que usar `--host 0.0.0.0`.
 

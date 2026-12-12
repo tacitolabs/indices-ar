@@ -29,6 +29,7 @@ def capa(monkeypatch):
     c = remoto.Capa(remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append)
     c.lineas = lineas
     c.reloj_fake = reloj
+    c.herramientas = frozenset(t.name for t in asyncio.run(server.servidor.list_tools()))  # como en servir_http
     monkeypatch.setattr(server, "_capa", c)
     monkeypatch.setattr(server, "_bcra", None)  # memo propio del proceso (anterior a la capa)
     server.servidor.middleware.append(c)

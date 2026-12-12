@@ -201,7 +201,9 @@ class Catalogo:
 
 
 async def _pagina_catalogo(cliente: httpx2.AsyncClient, pagina: int) -> dict[str, Any]:
-    r = await cliente.get(URL_CATALOGO, params={"page": pagina}, timeout=15)
+    r = await pedido_a_fuente(
+        "catalogo", "/api/datasets", 1, lambda: cliente.get(URL_CATALOGO, params={"page": pagina}, timeout=15)
+    )
     r.raise_for_status()
     return r.json()["data"]
 
@@ -335,11 +337,66 @@ _catalogo = Catalogo()
 _perfiles: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
+# Timeout por intento contra el INDEC y el BCRA. Tres intentos con sus esperas tienen que entrar en el
+# presupuesto de una llamada en modo remoto (remoto.PRESUPUESTO_S, 25 s) y éste, en el timeout de Lambda.
+TIMEOUT_FUENTE = 10
+# Espera antes del segundo y del tercer intento.
+ESPERAS_REINTENTO = (1, 3)
+
+
 def cliente_http() -> httpx2.AsyncClient:
     global _cliente
     if _cliente is None:
-        _cliente = httpx2.AsyncClient(timeout=40, headers={"User-Agent": f"indices-ar/{VERSION}"})
+        _cliente = httpx2.AsyncClient(timeout=TIMEOUT_FUENTE, headers={"User-Agent": f"indices-ar/{VERSION}"})
     return _cliente
+
+
+def falla_de_la_fuente(e: BaseException) -> bool:
+    """Un error de transporte que dice algo de la fuente: corte por tiempo o conexión. PoolTimeout no: es una
+    espera local por una conexión libre del propio cliente."""
+    return isinstance(e, httpx2.TransportError) and not isinstance(e, httpx2.PoolTimeout)
+
+
+async def pedido_a_fuente(fuente: str, ruta: str, intento: int, pedido: Any) -> httpx2.Response:
+    """Hace un pedido HTTP a una fuente y, en modo remoto, deja una línea de registro con el resultado.
+
+    `ruta` es lo que identifica el pedido sin la URL completa (el slug del INDEC o la ruta del BCRA).
+    Un corte por tiempo de la fuente la marca como caída en el acto. Un error de conexión, no: lo decide
+    quien reintenta, si agota los intentos (ver `marcar_si_agoto`). Una respuesta 2xx borra la marca.
+    """
+    inicio = time.perf_counter()
+
+    def anotar(estado: int | None, resultado: str) -> None:
+        if _capa is not None:
+            _capa.registrar_pedido(fuente, ruta, round((time.perf_counter() - inicio) * 1000), estado, intento, resultado)
+
+    try:
+        r = await pedido()
+    except httpx2.PoolTimeout:
+        anotar(None, "espera_local")
+        raise
+    except httpx2.TimeoutException:
+        anotar(None, "timeout")
+        if _capa is not None:
+            await _capa.marcar_caida(fuente)
+        raise
+    except httpx2.HTTPError:
+        anotar(None, "conexion")
+        raise
+    except BaseException:
+        anotar(None, "cancelado")  # lo cortó el presupuesto de la llamada
+        raise
+    ok = 200 <= r.status_code < 300
+    anotar(r.status_code, "ok" if ok else "error_http")
+    if ok and _capa is not None:
+        await _capa.fuente_responde(fuente)
+    return r
+
+
+async def marcar_si_agoto(fuente: str, fallas_de_la_fuente: int, intentos: int) -> None:
+    """Todos los intentos fallaron por tiempo o conexión: la fuente queda marcada como caída."""
+    if _capa is not None and fallas_de_la_fuente >= intentos:
+        await _capa.marcar_caida(fuente)
 
 
 async def traer(tipo: str, url: str, buscar: Any) -> Any:
@@ -396,12 +453,15 @@ async def pedir_al_indec(slug: str, url: str) -> list[Any]:
     cabeceras = {"Authorization": "Bearer " + leer_token(), "Accept": "application/json", "Prefer": "count=exact"}
     cliente = cliente_http()
     ultimo = ""
+    fallas = 0
     for intento in range(3):
         try:
-            r = await cliente.get(url, headers=cabeceras)
+            r = await pedido_a_fuente("indec", slug, intento + 1, lambda: cliente.get(url, headers=cabeceras))
         except httpx2.HTTPError as e:
             ultimo = f"No se pudo conectar con el INDEC ({type(e).__name__})."
-            await asyncio.sleep(1 + 2 * intento)
+            fallas += falla_de_la_fuente(e)
+            if intento < 2:  # después del último intento no hay nada que esperar
+                await asyncio.sleep(ESPERAS_REINTENTO[intento])
             continue
         if r.status_code in (200, 206):
             total = None
@@ -414,10 +474,11 @@ async def pedir_al_indec(slug: str, url: str) -> list[Any]:
             return [filas, total]
         if r.status_code in (429, 502, 503, 504) and intento < 2:
             espera = r.headers.get("Retry-After", "")
-            await asyncio.sleep(min(float(espera), 10) if espera.replace(".", "", 1).isdigit() else 1 + 2 * intento)
+            await asyncio.sleep(min(float(espera), 10) if espera.replace(".", "", 1).isdigit() else ESPERAS_REINTENTO[intento])
             ultimo = mensaje_de_error(r.status_code, r.text, slug)
             continue
         raise ErrorConsulta(mensaje_de_error(r.status_code, r.text, slug))
+    await marcar_si_agoto("indec", fallas, 3)
     raise ErrorConsulta(ultimo or "No se pudo consultar al INDEC.")
 
 
@@ -842,18 +903,22 @@ async def bcra_pedir(ruta: str, parametros: list[tuple[str, str]]) -> tuple[dict
 async def pedir_al_bcra(url: str) -> dict[str, Any]:
     cliente = cliente_http()
     ultimo = ""
+    fallas = 0
+    ruta = urllib.parse.urlsplit(url).path  # sin la consulta (fechas, límite)
     for intento in range(3):
         try:
-            r = await cliente.get(url, headers={"Accept": "application/json"})
+            r = await pedido_a_fuente("bcra", ruta, intento + 1, lambda: cliente.get(url, headers={"Accept": "application/json"}))
         except httpx2.HTTPError as e:
             ultimo = f"No se pudo conectar con el BCRA ({type(e).__name__})."
-            await asyncio.sleep(1 + 2 * intento)
+            fallas += falla_de_la_fuente(e)
+            if intento < 2:  # después del último intento no hay nada que esperar
+                await asyncio.sleep(ESPERAS_REINTENTO[intento])
             continue
         if r.status_code == 200:
             return r.json()
         if r.status_code in (429, 500, 502, 503, 504) and intento < 2:
             ultimo = f"El BCRA respondió con error {r.status_code}."
-            await asyncio.sleep(1 + 2 * intento)
+            await asyncio.sleep(ESPERAS_REINTENTO[intento])
             continue
         try:
             detalle = "; ".join(r.json().get("errorMessages") or [])
@@ -863,6 +928,7 @@ async def pedir_al_bcra(url: str) -> dict[str, Any]:
             f"El BCRA rechazó la consulta ({r.status_code}): {detalle} "
             "Los identificadores de variable salen de bcra_variables y las fechas van como AAAA-MM-DD."
         )
+    await marcar_si_agoto("bcra", fallas, 3)
     raise ErrorConsulta(ultimo or "No se pudo consultar al BCRA.")
 
 
@@ -1073,6 +1139,7 @@ def servir_http() -> None:
 
     remoto.cargar_token_desde_ssm()
     _capa = remoto.crear_capa()
+    _capa.herramientas = frozenset(t.name for t in asyncio.run(servidor.list_tools()))
     servidor.middleware.append(_capa)
     remoto.registrar_pagina(servidor)
     host = opcion("--host", os.environ.get("HOST", "127.0.0.1"))
