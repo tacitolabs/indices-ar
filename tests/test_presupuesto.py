@@ -34,6 +34,9 @@ RESPUESTAS = {
 }
 
 
+HERRAMIENTAS = frozenset(t.name for t in asyncio.run(server.servidor.list_tools()))
+
+
 class Reloj:
     def __init__(self) -> None:
         self.t = 1_800_000_000.0
@@ -93,6 +96,7 @@ def capa(monkeypatch):
     c = remoto.Capa(remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append, presupuesto_s=2)
     c.lineas = lineas
     c.reloj_fake = reloj
+    c.herramientas = HERRAMIENTAS
     monkeypatch.setattr(server, "_capa", c)
     monkeypatch.setattr(server, "_bcra", None)
     monkeypatch.setattr(server, "_cliente", None)  # cada prueba con su cliente HTTP, en su propio loop
@@ -130,7 +134,8 @@ def ipc(region: str) -> dict:
 
 
 def test_fuente_que_nunca_contesta_devuelve_el_aviso_dentro_del_presupuesto(capa, monkeypatch):
-    """Con presupuesto de 2 s el criterio de producción (aviso en ≤ 26 s con 25 s) escala a ≤ 2,08 s; se da margen."""
+    """Con presupuesto de 2 s el aviso tiene que llegar antes de 2 s, medido desde la llamada del cliente.
+    El corte interno es a 1,5 s (presupuesto menos el margen de 0,5 s)."""
 
     async def correr():
         async with FuenteFalsa() as fuente:
@@ -149,7 +154,7 @@ def test_fuente_que_nunca_contesta_devuelve_el_aviso_dentro_del_presupuesto(capa
     colgada, demora, despues, pedidos = asyncio.run(correr())
     assert colgada.is_error
     assert colgada.content[0].text == "La fuente no respondió en 2 segundos. Probá de nuevo en un minuto."
-    assert 2.0 <= demora < 2.0 * 26 / 25 + 0.4
+    assert 1.5 <= demora < 2.0
     assert not despues.is_error and "Tipo de cambio mayorista" in despues.content[0].text
     assert pedidos["bcra"] == 2
     assert [l["estado"] for l in llamadas(capa)] == ["presupuesto", "ok"]
@@ -172,10 +177,42 @@ def test_presupuesto_desde_el_entorno(monkeypatch):
         assert remoto.crear_capa().presupuesto_s == 25
 
 
-def test_tres_intentos_con_timeout_de_fuente_entran_en_el_presupuesto():
-    """Cuenta de diseño: con la fuente colgada, el primer intento corta (y marca la fuente) antes del presupuesto."""
-    assert server.TIMEOUT_FUENTE < remoto.PRESUPUESTO_S < 60
-    assert server.TIMEOUT_FUENTE + 1 + server.TIMEOUT_FUENTE + 3 < remoto.PRESUPUESTO_S  # dos intentos completos
+def test_con_valores_de_produccion_el_primer_timeout_marca_antes_del_corte_y_el_tercer_intento_no_entra():
+    """Cuenta de diseño con los valores de producción (10 s por intento, esperas de 1 y 3 s, corte a 24,5 s).
+
+    Con la fuente colgada entran dos intentos completos y la espera; el tercero lo corta el presupuesto.
+    El primer timeout, que marca la fuente para las consultas siguientes, llega a los 10 s.
+    """
+    capa = remoto.Capa(remoto.Memoria())
+    t, (espera_1, espera_2) = server.TIMEOUT_FUENTE, server.ESPERAS_REINTENTO
+    assert capa.corte_s() == remoto.PRESUPUESTO_S - remoto.MARGEN_S == 24.5
+    assert t < capa.corte_s()  # el primer timeout marca dentro del presupuesto
+    assert t + espera_1 + t + espera_2 < capa.corte_s()  # dos intentos completos y la espera del tercero
+    assert t + espera_1 + t + espera_2 + t > capa.corte_s()  # tres intentos colgados no entran: corta el presupuesto
+    assert remoto.PRESUPUESTO_S < 60  # timeout de la función
+
+
+def test_tres_intentos_cortos_entran_en_el_presupuesto_y_marcan_la_fuente(capa, monkeypatch):
+    """Lo mismo a escala, con pedidos de verdad: con intentos de 0,2 s y esperas de 0,1 y 0,2 s, los tres
+    intentos contra una fuente colgada entran en el presupuesto de 2 s y la consulta agota los intentos."""
+    monkeypatch.setattr(server, "TIMEOUT_FUENTE", 0.2)
+    monkeypatch.setattr(server, "ESPERAS_REINTENTO", (0.1, 0.2))
+
+    async def correr():
+        async with FuenteFalsa() as fuente:
+            apuntar_a(monkeypatch, fuente)
+            fuente.modo["bcra"] = "colgar"
+            async with Client(server.servidor) as c:
+                r, demora = await cronometrar(c, "bcra_variables", {})
+            await server._cliente.aclose()
+            return r, demora, fuente.pedidos["bcra"], await capa.esta_caida("bcra")
+
+    r, demora, pedidos, caida = asyncio.run(correr())
+    assert r.is_error and "No se pudo conectar con el BCRA (ReadTimeout)" in r.content[0].text
+    assert pedidos == 3 and demora < 2.0 and caida
+    intentos = [(l["intento"], l["resultado"]) for l in capa.lineas if l["evento"] == "pedido_fuente"]
+    assert intentos == [(1, "timeout"), (2, "timeout"), (3, "timeout")]
+    assert llamadas(capa)[0]["estado"] == "error"
 
 
 # --------------------------------------------------------------------------- fuente caída
@@ -222,7 +259,9 @@ def test_fuente_caida_responde_al_instante_sin_llamarla_y_la_otra_sigue(capa, mo
 
 
 def test_la_marca_vale_entre_contenedores_y_por_fuente(monkeypatch):
-    """Dos capas con el mismo backend son dos contenedores de Lambda: la marca de uno la ve el otro."""
+    """Contrato de la marca: dos capas sobre el MISMO objeto Memoria (no dos procesos) se ven las marcas.
+    Que valga entre contenedores depende de que el backend sea compartido, que es DynamoDB: lo prueba
+    test_marca_entre_dos_contenedores_con_dynamodb, con dos backends sobre la misma tabla."""
     reloj = Reloj()
     backend = remoto.Memoria(reloj)
     uno = remoto.Capa(backend, reloj=reloj, registrar=lambda l: None)
@@ -321,3 +360,180 @@ def test_sin_capa_no_hay_registro_de_pedidos(monkeypatch):
 
     r = asyncio.run(server.pedido_a_fuente("bcra", "/x", 1, ok))
     assert r.status_code == 200
+
+
+# --------------------------------------------------------------------------- arreglos del juez adverso
+
+
+class TablaFalsa:
+    """Una tabla DynamoDB en memoria, compartida por varios clientes: lo que ven dos contenedores."""
+
+    def __init__(self):
+        self.items = {}
+        self.lecturas = []  # (clave, ConsistentRead)
+
+    def get_item(self, TableName, Key, ConsistentRead):
+        self.lecturas.append((Key["pk"]["S"], ConsistentRead))
+        item = self.items.get(Key["pk"]["S"])
+        return {"Item": item} if item else {}
+
+    def put_item(self, TableName, Item):
+        self.items[Item["pk"]["S"]] = Item
+
+    def delete_item(self, TableName, Key):
+        self.items.pop(Key["pk"]["S"], None)
+
+    def update_item(self, TableName, Key, ExpressionAttributeValues, ReturnValues, **_):
+        item = self.items.setdefault(Key["pk"]["S"], {"pk": Key["pk"], "n": {"N": "0"}, "ttl": ExpressionAttributeValues[":vence"]})
+        item["n"] = {"N": str(int(item["n"]["N"]) + 1)}
+        return {"Attributes": {"n": item["n"], "ttl": item["ttl"]}}
+
+
+def test_marca_entre_dos_contenedores_con_dynamodb():
+    """Dos capas, cada una con su propio backend Dynamo, sobre la misma tabla: la marca de una la ve la otra,
+    con lectura consistente, y la otra la borra cuando la fuente vuelve a contestar."""
+    reloj = Reloj()
+    tabla = TablaFalsa()
+    uno = remoto.Capa(remoto.Dynamo("t", cliente=tabla, reloj=reloj), reloj=reloj, registrar=lambda l: None)
+    otro = remoto.Capa(remoto.Dynamo("t", cliente=tabla, reloj=reloj), reloj=reloj, registrar=lambda l: None)
+
+    async def buscar():
+        return {"ok": True}
+
+    async def correr():
+        await uno.marcar_caida("indec")
+        with pytest.raises(remoto.FuenteCaida):
+            await otro.traer("indec", "https://api.indec.gob.ar/v1/x", buscar)
+        await otro.fuente_responde("indec")  # el otro contenedor vio la marca y la fuente contestó: la borra
+        return await uno.esta_caida("indec")
+
+    assert asyncio.run(correr()) is False
+    assert "f#caida#indec" not in tabla.items
+    marcas = [consistente for clave, consistente in tabla.lecturas if clave.startswith("f#caida#")]
+    caches = [consistente for clave, consistente in tabla.lecturas if clave.startswith("c#")]
+    assert marcas and all(marcas) and not any(caches)
+
+
+def test_cliente_dynamodb_con_timeouts_cortos():
+    pytest.importorskip("botocore")
+    config = remoto.config_dynamo()
+    assert (config.connect_timeout, config.read_timeout) == (2, 3)
+    assert config.retries == {"mode": "standard", "total_max_attempts": 2}
+
+
+def test_backend_colgado_no_demora_la_consulta_a_una_fuente_sana(capa, monkeypatch):
+    """Un backend que no contesta se trata como caído: la consulta sigue sin caché y sin marca, en pocos segundos."""
+
+    class Colgado:
+        async def leer(self, clave, consistente=False):
+            await asyncio.sleep(3600)
+
+        async def guardar(self, clave, valor, ttl):
+            await asyncio.sleep(3600)
+
+        async def sumar(self, clave, ttl):
+            await asyncio.sleep(3600)
+
+        async def borrar(self, clave):
+            await asyncio.sleep(3600)
+
+    capa.backend = Colgado()
+    capa.tope_backend_s = 0.3
+    capa.presupuesto_s = 10
+
+    async def correr():
+        async with FuenteFalsa() as fuente:
+            apuntar_a(monkeypatch, fuente)
+            async with Client(server.servidor) as c:
+                primera, demora_1 = await cronometrar(c, "bcra_variables", {})
+                server._bcra = None
+                segunda, demora_2 = await cronometrar(c, "bcra_variables", {})
+            await server._cliente.aclose()
+            return primera, demora_1, segunda, demora_2
+
+    primera, demora_1, segunda, demora_2 = asyncio.run(correr())
+    assert not primera.is_error and not segunda.is_error
+    assert demora_1 < 1.0  # un solo tope de 0,3 s: después el proceso deja de consultar el backend
+    assert demora_2 < 0.3
+    assert [l["operacion"] for l in capa.lineas if l["evento"] == "error_cache"] == ["sumar"]
+    assert [l["cache"] for l in llamadas(capa)] == ["miss", "miss"]
+
+
+class ClienteFalso:
+    """Cliente HTTP con un guion: cada pedido devuelve el siguiente estado o levanta la siguiente excepción."""
+
+    def __init__(self, guion):
+        self.guion = list(guion)
+        self.pedidos = 0
+
+    async def get(self, url, **_):
+        self.pedidos += 1
+        paso = self.guion.pop(0)
+        if isinstance(paso, BaseException):
+            raise paso
+        return httpx2.Response(paso, json={"results": []}, request=httpx2.Request("GET", url))
+
+
+def con_guion(monkeypatch, guion) -> ClienteFalso:
+    cliente = ClienteFalso(guion)
+    monkeypatch.setattr(server, "_cliente", cliente)
+    monkeypatch.setattr(server, "ESPERAS_REINTENTO", (0.01, 0.01))
+    return cliente
+
+
+def test_conexion_fallida_aislada_no_marca_si_el_reintento_funciona(capa, monkeypatch):
+    con_guion(monkeypatch, [httpx2.ConnectError("rechazada"), 200])
+    asyncio.run(server.pedir_al_bcra("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5?desde=2026-01-01"))
+    assert asyncio.run(capa.esta_caida("bcra")) is False
+    assert [l["resultado"] for l in capa.lineas if l["evento"] == "pedido_fuente"] == ["conexion", "ok"]
+
+
+def test_conexion_fallida_en_los_tres_intentos_marca_la_fuente(capa, monkeypatch):
+    con_guion(monkeypatch, [httpx2.ConnectError("rechazada")] * 3)
+    with pytest.raises(server.ErrorConsulta):
+        asyncio.run(server.pedir_al_bcra("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5"))
+    assert asyncio.run(capa.esta_caida("bcra")) is True
+    assert asyncio.run(capa.esta_caida("indec")) is False
+
+
+def test_un_pedido_bueno_borra_la_marca(capa, monkeypatch):
+    """Timeout en el primer intento (marca en el acto) y respuesta buena en el segundo: la marca se borra."""
+    con_guion(monkeypatch, [httpx2.ReadTimeout("lenta"), 200])
+    asyncio.run(server.pedir_al_bcra("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5"))
+    assert asyncio.run(capa.esta_caida("bcra")) is False
+    assert "f#caida#bcra" not in capa.backend._datos
+
+
+def test_espera_local_del_pool_no_marca_la_fuente(capa, monkeypatch):
+    con_guion(monkeypatch, [httpx2.PoolTimeout("sin conexiones libres")] * 3)
+    with pytest.raises(server.ErrorConsulta):
+        asyncio.run(server.pedir_al_bcra("https://api.bcra.gob.ar/estadisticas/v4.0/monetarias/5"))
+    assert asyncio.run(capa.esta_caida("bcra")) is False
+    assert {l["resultado"] for l in capa.lineas if l["evento"] == "pedido_fuente"} == {"espera_local"}
+
+
+def test_registro_sin_texto_libre_en_herramienta_ni_servicio(capa, monkeypatch):
+    async def correr():
+        async with FuenteFalsa() as fuente:
+            apuntar_a(monkeypatch, fuente)
+            async with Client(server.servidor) as c:
+                await c.call_tool(f"no-existe {PRIVADO}", {"servicio": "ipc_nacional"})
+                await c.call_tool("indec_consultar", {"servicio": f"Mi DNI es 12345678 {PRIVADO}"})
+                await c.call_tool("indec_consultar", {"servicio": 12345678})
+                await c.call_tool("indec_consultar", {"servicio": "IPC_Nacional"})  # fuera de formato: mayúsculas
+                await c.call_tool("indec_consultar", ipc("Nacional"))
+            if server._cliente is not None:
+                await server._cliente.aclose()
+
+    asyncio.run(correr())
+    inicios = [l["herramienta"] for l in capa.lineas if l["evento"] == "inicio"]
+    assert inicios == ["desconocida"] + ["indec_consultar"] * 4
+    assert [(l["herramienta"], l.get("servicio")) for l in llamadas(capa)] == [
+        ("desconocida", "ipc_nacional"),
+        ("indec_consultar", "invalido"),
+        ("indec_consultar", "invalido"),
+        ("indec_consultar", "invalido"),
+        ("indec_consultar", "ipc_nacional"),
+    ]
+    todo = json.dumps(capa.lineas)
+    assert PRIVADO not in todo and "12345678" not in todo and "no-existe" not in todo
