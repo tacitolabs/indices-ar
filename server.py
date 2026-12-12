@@ -201,7 +201,9 @@ class Catalogo:
 
 
 async def _pagina_catalogo(cliente: httpx2.AsyncClient, pagina: int) -> dict[str, Any]:
-    r = await cliente.get(URL_CATALOGO, params={"page": pagina}, timeout=15)
+    r = await pedido_a_fuente(
+        "catalogo", "/api/datasets", 1, lambda: cliente.get(URL_CATALOGO, params={"page": pagina}, timeout=15)
+    )
     r.raise_for_status()
     return r.json()["data"]
 
@@ -335,11 +337,46 @@ _catalogo = Catalogo()
 _perfiles: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
+# Timeout por intento contra el INDEC y el BCRA. Tres intentos con sus esperas tienen que entrar en el
+# presupuesto de una llamada en modo remoto (remoto.PRESUPUESTO_S, 25 s) y éste, en el timeout de Lambda.
+TIMEOUT_FUENTE = 10
+
+
 def cliente_http() -> httpx2.AsyncClient:
     global _cliente
     if _cliente is None:
-        _cliente = httpx2.AsyncClient(timeout=40, headers={"User-Agent": f"indices-ar/{VERSION}"})
+        _cliente = httpx2.AsyncClient(timeout=TIMEOUT_FUENTE, headers={"User-Agent": f"indices-ar/{VERSION}"})
     return _cliente
+
+
+async def pedido_a_fuente(fuente: str, ruta: str, intento: int, pedido: Any) -> httpx2.Response:
+    """Hace un pedido HTTP a una fuente y, en modo remoto, deja una línea de registro con el resultado.
+
+    `ruta` es lo que identifica el pedido sin la URL completa (el slug del INDEC o la ruta del BCRA).
+    Un corte por tiempo o una conexión imposible marcan la fuente como caída. Una desconexión a mitad
+    de camino no: pasa con conexiones reutilizadas que el servidor ya cerró, y no dice que esté caída.
+    """
+    inicio = time.perf_counter()
+
+    def anotar(estado: int | None, resultado: str) -> None:
+        if _capa is not None:
+            _capa.registrar_pedido(fuente, ruta, round((time.perf_counter() - inicio) * 1000), estado, intento, resultado)
+
+    try:
+        r = await pedido()
+    except (httpx2.TimeoutException, httpx2.ConnectError) as e:
+        anotar(None, "timeout" if isinstance(e, httpx2.TimeoutException) else "conexion")
+        if _capa is not None:
+            await _capa.marcar_caida(fuente)
+        raise
+    except httpx2.HTTPError:
+        anotar(None, "conexion")
+        raise
+    except BaseException:
+        anotar(None, "cancelado")  # lo cortó el presupuesto de la llamada
+        raise
+    anotar(r.status_code, "ok" if 200 <= r.status_code < 300 else "error_http")
+    return r
 
 
 async def traer(tipo: str, url: str, buscar: Any) -> Any:
@@ -398,10 +435,11 @@ async def pedir_al_indec(slug: str, url: str) -> list[Any]:
     ultimo = ""
     for intento in range(3):
         try:
-            r = await cliente.get(url, headers=cabeceras)
+            r = await pedido_a_fuente("indec", slug, intento + 1, lambda: cliente.get(url, headers=cabeceras))
         except httpx2.HTTPError as e:
             ultimo = f"No se pudo conectar con el INDEC ({type(e).__name__})."
-            await asyncio.sleep(1 + 2 * intento)
+            if intento < 2:  # después del último intento no hay nada que esperar
+                await asyncio.sleep(1 + 2 * intento)
             continue
         if r.status_code in (200, 206):
             total = None
@@ -842,12 +880,14 @@ async def bcra_pedir(ruta: str, parametros: list[tuple[str, str]]) -> tuple[dict
 async def pedir_al_bcra(url: str) -> dict[str, Any]:
     cliente = cliente_http()
     ultimo = ""
+    ruta = urllib.parse.urlsplit(url).path  # sin la consulta (fechas, límite)
     for intento in range(3):
         try:
-            r = await cliente.get(url, headers={"Accept": "application/json"})
+            r = await pedido_a_fuente("bcra", ruta, intento + 1, lambda: cliente.get(url, headers={"Accept": "application/json"}))
         except httpx2.HTTPError as e:
             ultimo = f"No se pudo conectar con el BCRA ({type(e).__name__})."
-            await asyncio.sleep(1 + 2 * intento)
+            if intento < 2:  # después del último intento no hay nada que esperar
+                await asyncio.sleep(1 + 2 * intento)
             continue
         if r.status_code == 200:
             return r.json()
