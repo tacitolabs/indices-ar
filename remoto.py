@@ -32,6 +32,7 @@ import hmac
 import html
 import json
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -66,6 +67,15 @@ PRESUPUESTO_S = 25.0
 # Después de un corte por tiempo o de no poder conectar con una fuente, cuántos segundos se responde
 # "no está respondiendo" sin pedirle nada.
 FUENTE_CAIDA_S = 30
+# El aviso de presupuesto sale este margen antes del presupuesto configurado: queda tiempo para cancelar,
+# registrar y responder sin pasarse.
+MARGEN_S = 0.5
+# Tope de cada operación con el backend (caché, contadores, marcas). Un backend que no contesta en ese
+# tiempo se trata como caído, y este proceso no lo vuelve a consultar durante PAUSA_BACKEND_S.
+TOPE_BACKEND_S = 2.0
+PAUSA_BACKEND_S = 30
+# Formato de los identificadores del catálogo del INDEC. Lo que no cumple no se registra tal cual.
+FORMATO_SLUG = re.compile(r"[a-z0-9_-]{1,80}")
 
 
 class LimiteAlcanzado(ToolError):
@@ -119,6 +129,13 @@ def segundos_del_entorno(nombre: str, defecto: float) -> float:
 # --------------------------------------------------------------------------- backends
 
 
+def config_dynamo() -> Any:
+    """Timeouts cortos para DynamoDB: por defecto boto3 espera hasta 60 s por pedido, lo mismo que la función."""
+    from botocore.config import Config
+
+    return Config(connect_timeout=2, read_timeout=3, retries={"mode": "standard", "total_max_attempts": 2})
+
+
 class Memoria:
     """Caché y contadores en memoria. Sirve para correr el modo remoto en una sola máquina."""
 
@@ -133,7 +150,7 @@ class Memoria:
         self._datos.pop(clave, None)
         return None
 
-    async def leer(self, clave: str) -> Any:
+    async def leer(self, clave: str, consistente: bool = False) -> Any:
         return self._vivo(clave)
 
     async def guardar(self, clave: str, valor: Any, ttl: int) -> None:
@@ -148,6 +165,9 @@ class Memoria:
         self._datos[clave] = (vence, actual + 1)
         return actual + 1
 
+    async def borrar(self, clave: str) -> None:
+        self._datos.pop(clave, None)
+
 
 class Dynamo:
     """Caché y contadores en una tabla DynamoDB con clave de partición `pk` (texto) y TTL en `ttl`.
@@ -160,13 +180,15 @@ class Dynamo:
         if cliente is None:
             import boto3  # sólo hace falta en este backend
 
-            cliente = boto3.client("dynamodb")
+            cliente = boto3.client("dynamodb", config=config_dynamo())
         self.tabla = tabla
         self.cliente = cliente
         self.reloj = reloj
 
-    async def leer(self, clave: str) -> Any:
-        r = await asyncio.to_thread(self.cliente.get_item, TableName=self.tabla, Key={"pk": {"S": clave}}, ConsistentRead=False)
+    async def leer(self, clave: str, consistente: bool = False) -> Any:
+        r = await asyncio.to_thread(
+            self.cliente.get_item, TableName=self.tabla, Key={"pk": {"S": clave}}, ConsistentRead=consistente
+        )
         item = r.get("Item")
         if not item or int(item["ttl"]["N"]) <= self.reloj():
             return None
@@ -193,6 +215,9 @@ class Dynamo:
             ReturnValues="UPDATED_NEW",
         )
         return int(r["Attributes"]["n"]["N"])
+
+    async def borrar(self, clave: str) -> None:
+        await asyncio.to_thread(self.cliente.delete_item, TableName=self.tabla, Key={"pk": {"S": clave}})
 
 
 # --------------------------------------------------------------------------- registro por llamada
@@ -225,6 +250,8 @@ class Capa:
         registrar: Callable[[dict[str, Any]], None] = escribir_registro,
         presupuesto_s: float = PRESUPUESTO_S,
         fuente_caida_s: int = FUENTE_CAIDA_S,
+        herramientas: Any = None,
+        tope_backend_s: float = TOPE_BACKEND_S,
     ) -> None:
         self.backend = backend
         self.limites = limites or Limites()
@@ -232,10 +259,35 @@ class Capa:
         self.registrar = registrar
         self.presupuesto_s = presupuesto_s
         self.fuente_caida_s = fuente_caida_s
+        # Nombres de las herramientas registradas. Otro nombre se registra como "desconocida".
+        self.herramientas: frozenset[str] = frozenset(herramientas or ())
+        self.tope_backend_s = tope_backend_s
         self._cabeceras_vistas: set[tuple[str, ...]] = set()
         # Superado el límite global, este proceso rechaza sin tocar el backend hasta que cambie
         # el minuto (o el día): un aluvión de pedidos no se convierte en un aluvión de escrituras.
         self._bloqueado_hasta = 0.0
+        # Un backend que no contestó a tiempo no se vuelve a consultar hasta este instante (reloj monótono).
+        self._backend_en_pausa_hasta = 0.0
+        # Marcas de fuente caída que este proceso puso o vio, con su vencimiento: las borra si la fuente vuelve.
+        self._marcas_conocidas: dict[str, float] = {}
+
+    # ------------------------------------------------------------------ backend con tope
+
+    async def _op(self, operacion: str, llamada: Callable[[], Awaitable[Any]], defecto: Any = None) -> Any:
+        """Una operación con el backend, con tope de tiempo. Si falla o tarda, devuelve `defecto`: una caché
+        caída o lenta no tumba ni demora el servicio."""
+        if time.monotonic() < self._backend_en_pausa_hasta:
+            return defecto
+        try:
+            with anyio.fail_after(self.tope_backend_s):
+                return await llamada()
+        except TimeoutError as e:
+            self._backend_en_pausa_hasta = time.monotonic() + PAUSA_BACKEND_S
+            self._error_backend(operacion, e)
+            return defecto
+        except Exception as e:
+            self._error_backend(operacion, e)
+            return defecto
 
     # ------------------------------------------------------------------ caché
 
@@ -246,11 +298,7 @@ class Capa:
         """
         registro = _registro.get()
         clave = "c#" + hashlib.sha256(url.encode("utf-8")).hexdigest()
-        try:
-            guardado = await self.backend.leer(clave)
-        except Exception as e:  # una caché caída no tumba el servicio
-            self._error_backend("leer", e)
-            guardado = None
+        guardado = await self._op("leer", lambda: self.backend.leer(clave))
         if guardado is not None:
             if registro:
                 registro.desde_cache += 1
@@ -269,29 +317,36 @@ class Capa:
         if registro:
             registro.pedidos_afuera += 1
             registro.tipos.add(tipo)
-        try:
-            await self.backend.guardar(clave, valor, TTL.get(tipo, 900))
-        except Exception as e:
-            self._error_backend("guardar", e)
+        await self._op("guardar", lambda: self.backend.guardar(clave, valor, TTL.get(tipo, 900)))
         return valor
 
     # ------------------------------------------------------------------ fuentes caídas
 
     async def esta_caida(self, fuente: str) -> bool:
-        """Si la fuente cortó por tiempo o no se pudo conectar en los últimos `fuente_caida_s` segundos,
-        en cualquier contenedor. Con el backend caído, la da por viva: la caché no decide si se atiende."""
-        try:
-            return await self.backend.leer(f"f#caida#{fuente}") is not None
-        except Exception as e:
-            self._error_backend("leer", e)
-            return False
+        """Si la fuente quedó marcada como caída en los últimos `fuente_caida_s` segundos, en cualquier
+        contenedor. Lectura consistente: una marca recién puesta o recién borrada se ve. Con el backend
+        caído o lento, la da por viva: la caché no decide si se atiende."""
+        caida = await self._op("leer", lambda: self.backend.leer(f"f#caida#{fuente}", consistente=True)) is not None
+        if caida:
+            self._marcas_conocidas[fuente] = self.reloj() + self.fuente_caida_s
+        return caida
 
     async def marcar_caida(self, fuente: str) -> None:
         """Marca la fuente (o la fuente de un tipo de pedido: "catalogo" es el INDEC) para todos los contenedores."""
-        try:
-            await self.backend.guardar(f"f#caida#{FUENTE_DE.get(fuente, fuente)}", 1, int(self.fuente_caida_s))
-        except Exception as e:
-            self._error_backend("guardar", e)
+        fuente = FUENTE_DE.get(fuente, fuente)
+        self._marcas_conocidas[fuente] = self.reloj() + self.fuente_caida_s
+        await self._op("guardar", lambda: self.backend.guardar(f"f#caida#{fuente}", 1, int(self.fuente_caida_s)))
+
+    async def fuente_responde(self, fuente: str) -> None:
+        """La fuente contestó bien: si este proceso sabe de una marca vigente, la borra.
+
+        Sólo consulta el backend si conoce una marca (la puso o la vio): un pedido normal no cuesta una
+        escritura más. Una marca puesta por otro contenedor mientras este pedido estaba en vuelo vence sola.
+        """
+        fuente = FUENTE_DE.get(fuente, fuente)
+        vence = self._marcas_conocidas.pop(fuente, 0.0)
+        if vence > self.reloj():
+            await self._op("borrar", lambda: self.backend.borrar(f"f#caida#{fuente}"))
 
     def registrar_pedido(self, fuente: str, ruta: str, ms: int, estado_http: int | None, intento: int, resultado: str) -> None:
         """Una línea por pedido HTTP a una fuente. Sin URL con parámetros, cabeceras ni nada de quien consulta."""
@@ -310,11 +365,8 @@ class Capa:
     # ------------------------------------------------------------------ límites
 
     async def _sumar(self, clave: str, ttl: int) -> int:
-        try:
-            return await self.backend.sumar(clave, ttl)
-        except Exception as e:  # sin contador, el techo lo pone la concurrencia reservada de la función
-            self._error_backend("sumar", e)
-            return 0
+        # Sin contador, el techo lo pone la concurrencia reservada de la función.
+        return await self._op("sumar", lambda: self.backend.sumar(clave, ttl), defecto=0)
 
     async def chequear_llamada(self, ip: str | None) -> None:
         ahora = self.reloj()
@@ -346,25 +398,29 @@ class Capa:
         """
         if getattr(ctx, "method", None) != "tools/call":
             return await call_next(ctx)
+        # El reloj arranca antes que nada, para que el aviso salga antes del presupuesto medido desde afuera.
+        inicio = time.perf_counter()
+        vence = anyio.current_time() + self.corte_s()
         params = ctx.params or {}
         argumentos = params.get("arguments") or {}
-        herramienta = str(params.get("name", ""))[:60]
+        nombre = params.get("name")
+        herramienta = nombre if isinstance(nombre, str) and nombre in self.herramientas else "desconocida"
         self.registrar({"evento": "inicio", "herramienta": herramienta})
         linea: dict[str, Any] = {"evento": "llamada", "herramienta": herramienta}
-        if isinstance(argumentos.get("servicio"), str):
-            linea["servicio"] = argumentos["servicio"][:80]
-        if isinstance(argumentos.get("variable"), int):
+        if "servicio" in argumentos:
+            servicio = argumentos["servicio"]
+            linea["servicio"] = servicio if isinstance(servicio, str) and FORMATO_SLUG.fullmatch(servicio) else "invalido"
+        if isinstance(argumentos.get("variable"), int) and not isinstance(argumentos["variable"], bool):
             linea["variable"] = argumentos["variable"]
         cabeceras = getattr(getattr(ctx, "request", None), "headers", None)
         self._anotar_cabeceras(cabeceras)
 
         registro = Registro()
         token = _registro.set(registro)
-        inicio = time.perf_counter()
         try:
             resultado: Any = None
             # Cancela de verdad lo que esté en curso (pedido HTTP, espera entre reintentos) al vencer.
-            with anyio.move_on_after(self.presupuesto_s) as alcance:
+            with anyio.CancelScope(deadline=vence) as alcance:
                 resultado = await self._atender(ctx, call_next, linea, registro)
             if alcance.cancelled_caught:
                 linea["estado"] = "presupuesto"
@@ -386,6 +442,10 @@ class Capa:
             linea["pedidos_afuera"] = registro.pedidos_afuera
             linea["ms"] = round((time.perf_counter() - inicio) * 1000)
             self.registrar(linea)
+
+    def corte_s(self) -> float:
+        """Cuándo se corta por dentro: el presupuesto menos el margen (con presupuestos chicos, tres cuartos)."""
+        return max(self.presupuesto_s - MARGEN_S, self.presupuesto_s * 0.75)
 
     async def _atender(self, ctx: Any, call_next: Callable[[Any], Awaitable[Any]], linea: dict[str, Any], registro: Registro) -> Any:
         try:
