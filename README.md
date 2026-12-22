@@ -94,7 +94,7 @@ Usa Streamable HTTP sin estado y responde en JSON. En este modo se activan cosas
 
 Cada llamada deja una línea JSON `inicio` al empezar y una `llamada` al terminar, en la salida de errores, con la herramienta (`desconocida` si no es una de las registradas), el servicio (`invalido` si no tiene el formato de un identificador del catálogo) o la variable, si salió de la caché, la duración y el estado. Cada pedido a una fuente deja una línea `pedido_fuente` con la fuente, el servicio o la ruta (sin la consulta), la duración, el estado HTTP, el número de intento y el resultado. Cada pedido HTTP, sea o no una consulta, deja una línea `pedido_http` con el método, la ruta y el método MCP (sólo si son conocidos), la clase de programa que consulta (`claude`, `bot`, `navegador`, `programa`, `otro`), el estado, la duración y si hubo que cortarlo. No guarda el texto de la consulta, la IP, el valor de las cabeceras ni el token.
 
-Ningún pedido queda abierto más de 40 s (`INDICES_AR_TOPE_PEDIDO_S`): al vencer se corta y se contesta 504. El servidor no ofrece suscripciones (`subscriptions/listen`), porque dejan la respuesta abierta y ocupan una ejecución entera de la función.
+Un pedido que sigue esperando a los 40 s (`INDICES_AR_TOPE_PEDIDO_S`, hasta 50) se corta: si la respuesta no había empezado se contesta 504, y si ya había empezado se cierra con el estado que se mandó. El servidor no ofrece suscripciones (`subscriptions/listen`), porque dejan la respuesta abierta y ocupan una ejecución entera de la función.
 
 Con `--host 127.0.0.1` (el valor por defecto) el servidor sólo acepta pedidos dirigidos a `localhost`. Detrás de un proxy o de un servicio en la nube hay que usar `--host 0.0.0.0`.
 

@@ -66,6 +66,10 @@ MAX_BYTES_ITEM = 350_000
 PRESUPUESTO_S = 25.0
 # Tope de cualquier pedido HTTP, sea o no una herramienta: más que el presupuesto y menos que los 60 s de la función.
 TOPE_PEDIDO_S = 40.0
+# Lo configurado en INDICES_AR_TOPE_PEDIDO_S no pasa de acá: tiene que cortar antes que Lambda.
+TOPE_PEDIDO_MAXIMO_S = 50.0
+# Tiempo para mandar el cierre después de un corte, si el cliente no lee.
+CIERRE_S = 2.0
 # Después de un corte por tiempo o de no poder conectar con una fuente, cuántos segundos se responde
 # "no está respondiendo" sin pedirle nada.
 FUENTE_CAIDA_S = 30
@@ -537,8 +541,13 @@ def acotar_pedidos(
     """Envuelve la app: ningún pedido HTTP queda abierto más de `tope_s` y cada uno deja una línea `pedido_http`.
 
     El presupuesto de `Capa` sólo cubre las herramientas. Esto cubre lo demás: un método que deja la respuesta
-    abierta o un cuerpo que no termina de llegar. La línea no lleva contenido, IP ni valores de cabeceras."""
-    tope = tope_s if tope_s is not None else segundos_del_entorno("INDICES_AR_TOPE_PEDIDO_S", TOPE_PEDIDO_S)
+    abierta o un cuerpo que no termina de llegar. La línea no lleva contenido, IP ni valores de cabeceras.
+
+    El corte es una cancelación: vale para lo que espera (red, cola, cliente lento), no para código que bloquea
+    el proceso ni para el que ignora la cancelación."""
+    if tope_s is None:
+        tope_s = segundos_del_entorno("INDICES_AR_TOPE_PEDIDO_S", TOPE_PEDIDO_S)
+    tope = min(tope_s, TOPE_PEDIDO_MAXIMO_S)
 
     async def envoltura(scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -572,30 +581,37 @@ def acotar_pedidos(
             nonlocal empezada, terminada, estado
             if mensaje["type"] == "http.response.start":
                 empezada, estado = True, mensaje["status"]
-            elif mensaje["type"] == "http.response.body" and not mensaje.get("more_body", False):
-                terminada = True
             await send(mensaje)
+            # Recién acá: si el corte llega mientras se manda el final, la respuesta no terminó.
+            if mensaje["type"] == "http.response.body" and not mensaje.get("more_body", False):
+                terminada = True
+
+        async def cerrar() -> None:
+            if empezada:
+                await enviar({"type": "http.response.body", "body": b"", "more_body": False})
+                return
+            error = {"code": -32000, "message": f"El pedido superó el tope de {tope:g} s y se cortó."}
+            texto = json.dumps({"jsonrpc": "2.0", "id": ident, "error": error}, ensure_ascii=False).encode()
+            cabeceras = [(b"content-type", b"application/json"), (b"content-length", str(len(texto)).encode())]
+            await enviar({"type": "http.response.start", "status": 504, "headers": cabeceras})
+            await enviar({"type": "http.response.body", "body": texto})
 
         try:
             with anyio.move_on_after(tope) as alcance:
                 await app(scope, recibir, enviar)
-            if not alcance.cancelled_caught:
-                resultado = "ok"
-            elif terminada:
+            # cancel_called y no cancelled_caught: la app pudo haberse tragado la cancelación.
+            if terminada or not alcance.cancel_called:
                 resultado = "ok"
             else:
                 resultado = "cortado"
-                if not empezada:
-                    error = {"code": -32000, "message": f"El pedido superó el tope de {tope:g} s y se cortó."}
-                    texto = json.dumps({"jsonrpc": "2.0", "id": ident, "error": error}, ensure_ascii=False).encode()
-                    cabeceras = [(b"content-type", b"application/json"), (b"content-length", str(len(texto)).encode())]
-                    await enviar({"type": "http.response.start", "status": 504, "headers": cabeceras})
-                    await enviar({"type": "http.response.body", "body": texto})
-                else:
-                    await enviar({"type": "http.response.body", "body": b"", "more_body": False})
+                with anyio.move_on_after(CIERRE_S):
+                    try:
+                        await cerrar()
+                    except Exception as e:  # p. ej. un final más corto que el content-length anunciado: uvicorn cierra
+                        registrar({"evento": "cierre_fallido", "tipo": type(e).__name__})
         finally:
             agente = next((v for k, v in scope.get("headers", []) if k.lower() == b"user-agent"), b"")
-            metodo, ruta = scope.get("method", ""), scope.get("path", "")
+            metodo, ruta = scope.get("method", ""), scope.get("path", "").rstrip("/") or "/"
             registrar(
                 {
                     "evento": "pedido_http",
@@ -750,7 +766,8 @@ def registrar_pagina(servidor: Any) -> None:
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": 'attachment; filename="indices-ar-ipc-octubre-2026.pdf"',
         }
-        return Response(ARCHIVO_INFORME_PDF.read_bytes(), media_type="application/pdf", headers=cabeceras)
+        contenido = await anyio.Path(ARCHIVO_INFORME_PDF).read_bytes()
+        return Response(contenido, media_type="application/pdf", headers=cabeceras)
 
 
 PAGINA = r"""<!doctype html>

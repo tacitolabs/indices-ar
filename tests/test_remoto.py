@@ -580,5 +580,82 @@ def test_clase_de_cliente(agente, clase):
     assert remoto.clase_de_cliente(agente) == clase
 
 
+@pytest.mark.parametrize(("entorno", "esperado"), [(None, 40), ("7", 7), ("120", 50), ("nada", 40), ("-3", 40)])
+def test_de_donde_sale_el_tope(monkeypatch, entorno, esperado):
+    monkeypatch.delenv("INDICES_AR_TOPE_PEDIDO_S", raising=False)
+    if entorno is not None:
+        monkeypatch.setenv("INDICES_AR_TOPE_PEDIDO_S", entorno)
+    usados = []
+    original = remoto.anyio.move_on_after
+    monkeypatch.setattr(remoto.anyio, "move_on_after", lambda s: usados.append(s) or original(s))
+    _pedir(_responde_ok, tope=None)
+    assert usados == [esperado]
+
+
 def test_el_tope_queda_entre_el_presupuesto_y_el_limite_de_la_funcion():
-    assert remoto.PRESUPUESTO_S < remoto.TOPE_PEDIDO_S < 60
+    assert remoto.PRESUPUESTO_S < remoto.TOPE_PEDIDO_S <= remoto.TOPE_PEDIDO_MAXIMO_S
+    assert remoto.TOPE_PEDIDO_MAXIMO_S + remoto.CIERRE_S < 60
+
+
+def test_cliente_que_no_lee_el_final_se_corta_y_se_registra(monkeypatch):
+    """El final se queda esperando al cliente: no cuenta como contestado y el cierre también tiene límite."""
+    monkeypatch.setattr(remoto, "CIERRE_S", 0.1)
+    lineas = []
+
+    async def send(mensaje):
+        if mensaje["type"] == "http.response.body":
+            await asyncio.sleep(3600)
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    app = remoto.acotar_pedidos(_responde_ok, 0.1, lineas.append)
+    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": []}
+    asyncio.run(asyncio.wait_for(app(scope, receive, send), 5))
+    assert [x["resultado"] for x in lineas] == ["cortado"]
+
+
+def test_una_cancelacion_tragada_no_se_registra_como_ok():
+    async def terca(scope, receive, send):
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+
+    enviados, lineas = _pedir(terca)
+    assert enviados[0]["status"] == 504
+    assert lineas[0]["resultado"] == "cortado"
+
+
+def test_un_cierre_que_falla_no_tapa_el_registro():
+    lineas = []
+
+    async def cuelga(scope, receive, send):
+        await asyncio.sleep(3600)
+
+    async def send(mensaje):
+        raise RuntimeError("conexión rota")
+
+    app = remoto.acotar_pedidos(cuelga, 0.1, lineas.append)
+    asyncio.run(app({"type": "http", "method": "POST", "path": "/mcp", "headers": []}, None, send))
+    assert [x["evento"] for x in lineas] == ["cierre_fallido", "pedido_http"]
+    assert lineas[1]["resultado"] == "cortado"
+
+
+@pytest.mark.parametrize(("ruta", "registrada"), [("/mcp", "/mcp"), ("/mcp/", "/mcp"), ("/", "/"), ("/x", "otra")])
+def test_ruta_registrada(ruta, registrada):
+    assert _pedir(_responde_ok, ruta=ruta)[1][0]["ruta"] == registrada
+
+
+def test_la_app_acotada_arranca_y_termina_con_el_servidor():
+    """El arranque (lifespan) atraviesa la envoltura; sin él, el servidor MCP no atiende."""
+    vistos = []
+
+    async def app(scope, receive, send):
+        vistos.append(scope["type"])
+        await asyncio.sleep(0.2)  # más que el tope: el arranque no se corta
+        vistos.append("fin")
+
+    lineas = []
+    asyncio.run(remoto.acotar_pedidos(app, 0.05, lineas.append)({"type": "lifespan"}, None, None))
+    assert (vistos, lineas) == (["lifespan", "fin"], [])
