@@ -703,6 +703,10 @@ servidor = MCPServer(
     version=VERSION,
     website_url=BASE,
     log_level="WARNING",
+    # Sin suscripciones: `subscriptions/listen` deja la respuesta abierta hasta que el cliente corta, y detrás de
+    # una función con respuesta en bloque eso ocupa una ejecución hasta el límite de 60 s. Las herramientas no
+    # cambian mientras el servidor corre, así que no hay nada que avisar.
+    subscriptions=False,
 )
 
 SOLO_LECTURA = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -1150,7 +1154,7 @@ def servir_http() -> None:
         host=host,
     )
     uvicorn.run(
-        sin_stream_get(app, "/mcp"),
+        remoto.acotar_pedidos(sin_stream_get(app, "/mcp")),
         host=host,
         port=int(opcion("--puerto", os.environ.get("PORT", "8000"))),
         log_level=servidor.settings.log_level.lower(),

@@ -64,6 +64,12 @@ MAX_BYTES_ITEM = 350_000
 # Tiempo máximo de una llamada a una herramienta, reintentos incluidos. Por debajo del timeout de la
 # función (60 s): una fuente colgada no retiene la ejecución hasta que Lambda la corta.
 PRESUPUESTO_S = 25.0
+# Tope de cualquier pedido HTTP, sea o no una herramienta: más que el presupuesto y menos que los 60 s de la función.
+TOPE_PEDIDO_S = 40.0
+# Lo configurado en INDICES_AR_TOPE_PEDIDO_S no pasa de acá: tiene que cortar antes que Lambda.
+TOPE_PEDIDO_MAXIMO_S = 50.0
+# Tiempo para mandar el cierre después de un corte, si el cliente no lee.
+CIERRE_S = 2.0
 # Después de un corte por tiempo o de no poder conectar con una fuente, cuántos segundos se responde
 # "no está respondiendo" sin pedirle nada.
 FUENTE_CAIDA_S = 30
@@ -475,6 +481,153 @@ class Capa:
         self.registrar({"evento": "error_cache", "operacion": operacion, "tipo": type(error).__name__})
 
 
+# --------------------------------------------------------------------------- pedidos HTTP
+
+METODOS_HTTP = frozenset({"GET", "POST", "HEAD", "OPTIONS", "DELETE", "PUT", "PATCH"})
+METODOS_MCP = frozenset(
+    {
+        "initialize", "ping", "server/discover", "tools/list", "tools/call", "prompts/list", "prompts/get",
+        "resources/list", "resources/templates/list", "resources/read", "resources/subscribe",
+        "resources/unsubscribe", "subscriptions/listen", "completion/complete", "logging/setLevel",
+        "notifications/initialized", "notifications/cancelled", "notifications/progress",
+        "notifications/roots/list_changed",
+    }
+)
+CUERPO_MAXIMO_A_LEER = 64 * 1024
+
+
+def clase_de_cliente(agente: str) -> str:
+    """Clase del programa que consulta, a partir del User-Agent. El valor original no se registra."""
+    a = agente.lower()
+    if not a:
+        return "sin_dato"
+    if "claudebot" in a or "anthropic-ai" in a:
+        return "bot"
+    if "claude" in a or "anthropic" in a:
+        return "claude"
+    if any(p in a for p in ("bot", "crawl", "spider", "scan", "monitor")):
+        return "bot"
+    if "mozilla/" in a:
+        return "navegador"
+    if any(p in a for p in ("python", "httpx", "node", "undici", "curl", "wget", "go-http", "okhttp", "java", "axios")):
+        return "programa"
+    return "otro"
+
+
+def _leer_mensaje(cuerpo: bytes) -> tuple[str, Any]:
+    """(método MCP conocido o una etiqueta fija, id del pedido). Nada más sale del cuerpo."""
+    try:
+        mensaje = json.loads(cuerpo)
+    except (ValueError, RecursionError):
+        return "ilegible", None
+    if isinstance(mensaje, list):
+        return "lote", None
+    if not isinstance(mensaje, dict):
+        return "ilegible", None
+    ident = mensaje.get("id")
+    if not isinstance(ident, (str, int)) or isinstance(ident, bool):
+        ident = None
+    if "method" not in mensaje:
+        return "respuesta", ident
+    metodo = mensaje["method"]
+    return (metodo if isinstance(metodo, str) and metodo in METODOS_MCP else "desconocido"), ident
+
+
+def acotar_pedidos(
+    app: Any,
+    tope_s: float | None = None,
+    registrar: Callable[[dict[str, Any]], None] = escribir_registro,
+) -> Any:
+    """Envuelve la app: ningún pedido HTTP queda abierto más de `tope_s` y cada uno deja una línea `pedido_http`.
+
+    El presupuesto de `Capa` sólo cubre las herramientas. Esto cubre lo demás: un método que deja la respuesta
+    abierta o un cuerpo que no termina de llegar. La línea no lleva contenido, IP ni valores de cabeceras.
+
+    El corte es una cancelación: vale para lo que espera (red, cola, cliente lento), no para código que bloquea
+    el proceso ni para el que ignora la cancelación."""
+    if tope_s is None:
+        tope_s = segundos_del_entorno("INDICES_AR_TOPE_PEDIDO_S", TOPE_PEDIDO_S)
+    tope = min(tope_s, TOPE_PEDIDO_MAXIMO_S)
+
+    async def envoltura(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        inicio = time.monotonic()
+        cuerpo = bytearray()
+        metodo_mcp, ident = "-", None
+        leido = empezada = terminada = False
+        estado: int | None = None
+        resultado = "error"
+
+        async def recibir() -> Any:
+            nonlocal metodo_mcp, ident, leido
+            mensaje = await receive()
+            if mensaje["type"] == "http.request" and not leido:
+                cuerpo.extend(mensaje.get("body", b"")[: CUERPO_MAXIMO_A_LEER + 1 - len(cuerpo)])
+                if len(cuerpo) > CUERPO_MAXIMO_A_LEER:
+                    leido, metodo_mcp = True, "muy_largo"
+                elif not mensaje.get("more_body", False):
+                    leido = True
+                    if cuerpo:
+                        metodo_mcp, ident = _leer_mensaje(bytes(cuerpo))
+                else:
+                    metodo_mcp = "incompleto"
+                if leido:
+                    cuerpo.clear()
+            return mensaje
+
+        async def enviar(mensaje: Any) -> None:
+            nonlocal empezada, terminada, estado
+            if mensaje["type"] == "http.response.start":
+                empezada, estado = True, mensaje["status"]
+            await send(mensaje)
+            # Recién acá: si el corte llega mientras se manda el final, la respuesta no terminó.
+            if mensaje["type"] == "http.response.body" and not mensaje.get("more_body", False):
+                terminada = True
+
+        async def cerrar() -> None:
+            if empezada:
+                await enviar({"type": "http.response.body", "body": b"", "more_body": False})
+                return
+            error = {"code": -32000, "message": f"El pedido superó el tope de {tope:g} s y se cortó."}
+            texto = json.dumps({"jsonrpc": "2.0", "id": ident, "error": error}, ensure_ascii=False).encode()
+            cabeceras = [(b"content-type", b"application/json"), (b"content-length", str(len(texto)).encode())]
+            await enviar({"type": "http.response.start", "status": 504, "headers": cabeceras})
+            await enviar({"type": "http.response.body", "body": texto})
+
+        try:
+            with anyio.move_on_after(tope) as alcance:
+                await app(scope, recibir, enviar)
+            # cancel_called y no cancelled_caught: la app pudo haberse tragado la cancelación.
+            if terminada or not alcance.cancel_called:
+                resultado = "ok"
+            else:
+                resultado = "cortado"
+                with anyio.move_on_after(CIERRE_S):
+                    try:
+                        await cerrar()
+                    except Exception as e:  # p. ej. un final más corto que el content-length anunciado: uvicorn cierra
+                        registrar({"evento": "cierre_fallido", "tipo": type(e).__name__})
+        finally:
+            agente = next((v for k, v in scope.get("headers", []) if k.lower() == b"user-agent"), b"")
+            metodo, ruta = scope.get("method", ""), scope.get("path", "").rstrip("/") or "/"
+            registrar(
+                {
+                    "evento": "pedido_http",
+                    "metodo": metodo if metodo in METODOS_HTTP else "otro",
+                    "ruta": ruta if ruta in ("/mcp", "/", RUTA_INFORME_PDF) else "otra",
+                    "mcp": metodo_mcp,
+                    "cliente": clase_de_cliente(agente.decode("latin-1")),
+                    "estado_http": estado,
+                    "ms": round((time.monotonic() - inicio) * 1000),
+                    "resultado": resultado,
+                }
+            )
+
+    return envoltura
+
+
 def _es_limite(resultado: Any) -> bool:
     for c in getattr(resultado, "content", None) or []:
         if MENSAJE_LIMITE in (getattr(c, "text", "") or ""):
@@ -613,7 +766,8 @@ def registrar_pagina(servidor: Any) -> None:
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": 'attachment; filename="indices-ar-ipc-octubre-2026.pdf"',
         }
-        return Response(ARCHIVO_INFORME_PDF.read_bytes(), media_type="application/pdf", headers=cabeceras)
+        contenido = await anyio.Path(ARCHIVO_INFORME_PDF).read_bytes()
+        return Response(contenido, media_type="application/pdf", headers=cabeceras)
 
 
 PAGINA = r"""<!doctype html>
