@@ -26,7 +26,9 @@ def capa(monkeypatch):
     """Activa la capa en memoria con un reloj controlable y deja el servidor como estaba al terminar."""
     reloj = Reloj()
     lineas: list[dict] = []
-    c = remoto.Capa(remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append)
+    c = remoto.Capa(
+        remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append, novedades=remoto.NovedadesMemoria()
+    )
     c.lineas = lineas
     c.reloj_fake = reloj
     c.herramientas = frozenset(t.name for t in asyncio.run(server.servidor.list_tools()))  # como en servir_http
@@ -242,7 +244,8 @@ def test_registro_sin_texto_de_consulta(capa, monkeypatch):
     assert "consulta-privada-xyz" not in json.dumps(capa.lineas)
     assert llamadas[0]["herramienta"] == "bcra_variables" and llamadas[0]["cache"] == "miss"
     assert llamadas[1]["cache"] == "hit"
-    assert set(llamadas[0]) == {"evento", "herramienta", "estado", "cache", "desde_cache", "pedidos_afuera", "ms"}
+    assert set(llamadas[0]) == {"evento", "herramienta", "estado", "cache", "desde_cache", "pedidos_afuera", "ms", "caracteres"}
+    assert llamadas[0]["caracteres"] > 0
 
 
 # --------------------------------------------------------------------------- DynamoDB
@@ -659,3 +662,118 @@ def test_la_app_acotada_arranca_y_termina_con_el_servidor():
     lineas = []
     asyncio.run(remoto.acotar_pedidos(app, 0.05, lineas.append)({"type": "lifespan"}, None, None))
     assert (vistos, lineas) == (["lifespan", "fin"], [])
+
+
+# --------------------------------------------------------------------------- fechas pedidas y novedades
+
+
+@pytest.mark.parametrize("herramienta, argumentos, esperado", [
+    ("bcra_serie", {"desde": "2025-01-01", "hasta": "2025-12-31"}, {"desde": "2025-01-01", "hasta": "2025-12-31"}),
+    ("bcra_serie", {"desde": "mi secreto", "hasta": "2025-13-01"}, {}),
+    ("indec_consultar", {"desde": 500, "filtros": {"periodo": "gte.202601", "region": "GBA"}}, {"periodo": {"periodo": ["gte.202601"]}}),
+    ("indec_consultar", {"filtros": {"Anio": [2024, "2025"], "mes": "03"}}, {"periodo": {"anio": ["2024", "2025"], "mes": ["03"]}}),
+    ("indec_consultar", {"filtros": {"periodo": "ilike.*Juan*", "fecha": "30123456"}}, {}),
+    ("indec_consultar", {"filtros": "texto"}, {}),
+    ("bcra_variables", {"buscar": "2025-01-01", "desde": "2025-01-01"}, {}),
+])
+def test_fechas_pedidas_solo_fechas(herramienta, argumentos, esperado):
+    assert remoto.fechas_pedidas(herramienta, argumentos) == esperado
+
+
+def _novedades(capa, cuerpos, accept="application/json"):
+    import httpx2
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    class Servidor:
+        def __init__(self):
+            self.rutas = []
+
+        def custom_route(self, ruta, methods, include_in_schema):
+            return lambda f: self.rutas.append(Route(ruta, f, methods=methods))
+
+    s = Servidor()
+    remoto.registrar_pagina(s, capa)
+
+    async def correr():
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=Starlette(routes=s.rutas)), base_url="http://x") as c:
+            return [
+                await c.post("/novedades", content=q, headers={"accept": accept, "content-type": "application/x-www-form-urlencoded"})
+                for q in cuerpos
+            ]
+
+    return asyncio.run(correr())
+
+
+def _guardados(capa):
+    return list(capa.novedades.filas)
+
+
+def test_novedades_guarda_una_vez_y_no_registra_el_mail(capa):
+    r = _novedades(capa, ["mail=Ana%40Ejemplo.com", "mail=ana%40ejemplo.com"])
+    assert [x.status_code for x in r] == [200, 200] and r[0].json()["ok"] is True
+    assert r[0].headers["cache-control"] == "no-store"
+    claves = _guardados(capa)
+    assert len(claves) == 1 and "ana" not in claves[0]
+    assert capa.novedades.filas[claves[0]]["mail"] == "ana@ejemplo.com"
+    assert "ana@ejemplo.com" not in repr(capa.backend._datos)  # la caché es descartable
+    assert "ejemplo.com" not in json.dumps(capa.lineas).lower()
+
+
+@pytest.mark.parametrize("cuerpo", ["", "mail=", "mail=ana", "mail=a%40b", "mail=a%40b.com%0Abcc%3Ax%40y.com", "mail=" + "a" * 3000 + "%40b.com"])
+def test_novedades_rechaza_lo_que_no_es_un_mail(capa, cuerpo):
+    assert _novedades(capa, [cuerpo])[0].status_code == 400
+    assert _guardados(capa) == []
+
+
+def test_novedades_la_trampa_no_guarda(capa):
+    assert _novedades(capa, ["mail=a%40b.com&sitio=x"])[0].status_code == 200
+    assert _guardados(capa) == []
+
+
+def test_novedades_tiene_limite_propio(capa):
+    r = _novedades(capa, [f"mail=a{i}%40b.com" for i in range(7)])
+    assert [x.status_code for x in r] == [200] * 5 + [429] * 2
+    assert len(_guardados(capa)) == 5
+
+
+def test_novedades_no_dice_ok_si_no_guardo(capa, monkeypatch):
+    async def falla(*a, **k):
+        raise RuntimeError("tabla caída")
+
+    monkeypatch.setattr(capa.novedades, "guardar", falla)
+    r = _novedades(capa, ["mail=a%40b.com"], accept="text/html")[0]
+    assert r.status_code == 503 and "No pudimos guardar" in r.text
+    assert "b.com" not in json.dumps(capa.lineas)
+
+
+def test_novedades_en_dynamodb_va_a_su_tabla_y_no_vence():
+    pedidos = []
+
+    class Cliente:
+        def put_item(self, **k):
+            pedidos.append(k)
+
+    asyncio.run(remoto.NovedadesDynamo("t-nov", cliente=Cliente()).guardar("abc", "ana@ejemplo.com", "2026-12-22"))
+    assert pedidos == [
+        {"TableName": "t-nov", "Item": {"pk": {"S": "abc"}, "mail": {"S": "ana@ejemplo.com"}, "fecha": {"S": "2026-12-22"}}}
+    ]
+
+
+def test_crear_capa_no_guarda_mails_en_la_cache(monkeypatch):
+    monkeypatch.setattr(remoto, "Dynamo", lambda tabla: ("cache", tabla))
+    monkeypatch.setattr(remoto, "NovedadesDynamo", lambda tabla: ("novedades", tabla))
+    monkeypatch.setenv("INDICES_AR_CACHE", "dynamodb")
+    monkeypatch.setenv("INDICES_AR_TABLA", "t-cache")
+    monkeypatch.delenv("INDICES_AR_TABLA_NOVEDADES", raising=False)
+    assert remoto.crear_capa().novedades is None
+    monkeypatch.setenv("INDICES_AR_TABLA_NOVEDADES", "t-nov")
+    c = remoto.crear_capa()
+    assert (c.backend, c.novedades) == (("cache", "t-cache"), ("novedades", "t-nov"))
+
+
+def test_novedades_sin_tabla_da_503_y_lo_registra(capa):
+    capa.novedades = None
+    assert _novedades(capa, ["mail=a%40b.com"])[0].status_code == 503
+    assert any(x.get("evento") == "novedades_sin_tabla" for x in capa.lineas)
+    assert "b.com" not in json.dumps(capa.lineas) and "a@b.com" not in repr(capa.backend._datos)

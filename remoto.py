@@ -17,9 +17,11 @@ comporta como siempre.
   INDICES_AR_FUENTE_CAIDA_S segundos (30), lo que no está en la caché se responde al instante
   con un aviso, sin llamarla. La marca vive en el mismo backend: vale para todos los contenedores.
 - Registros: líneas JSON a stderr. Por llamada a una herramienta, "inicio" al empezar y
-  "llamada" al terminar; por pedido HTTP a una fuente, "pedido_fuente". Nunca guarda el texto de
-  la consulta, la IP ni el token. La IP sólo vive, resumida con un hash, en la clave del
-  contador del minuto.
+  "llamada" al terminar; por pedido HTTP a una fuente, "pedido_fuente". La llamada anota también
+  las fechas pedidas y el tamaño de la respuesta. Nunca guarda el texto de la consulta, la IP ni
+  el token. La IP sólo vive, resumida con un hash, en la clave del contador del minuto.
+- Novedades (POST /novedades): guarda el mail que alguien deja en la página, y nada más que eso
+  y la fecha. El mail nunca va a los registros ni se cruza con las consultas.
 - Página de instalación en la raíz (GET /): un botón que abre Claude con el conector cargado
   y, en el teléfono, la forma de mandarse el link para hacerlo desde la computadora.
 """
@@ -82,6 +84,51 @@ TOPE_BACKEND_S = 2.0
 PAUSA_BACKEND_S = 30
 # Formato de los identificadores del catálogo del INDEC. Lo que no cumple no se registra tal cual.
 FORMATO_SLUG = re.compile(r"[a-z0-9_-]{1,80}")
+
+
+# Fechas pedidas. Sólo se anota lo que tiene forma de fecha en una columna de período: ni un texto
+# libre ni un número cualquiera llegan al registro.
+_ANIO, _MES, _DIA = r"(?:19|20)\d{2}", r"(?:0[1-9]|1[0-2])", r"(?:0[1-9]|[12]\d|3[01])"
+FORMATO_FECHA = re.compile(rf"{_ANIO}-{_MES}-{_DIA}")
+FORMATO_PERIODO = re.compile(rf"(?:(?:eq|gte?|lte?)\.)?(?:{_ANIO}(?:-?{_MES}(?:-?{_DIA})?)?|{_MES}|[1-9])")
+COLUMNAS_PERIODO = frozenset({"anio", "fecha", "mes", "periodo", "semestre", "trimestre"})
+
+RUTA_NOVEDADES = "/novedades"
+MAX_CUERPO_NOVEDADES = 2_000
+MAX_LARGO_MAIL = 254
+FORMATO_MAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+NOVEDADES_IP_POR_MINUTO = 5
+NOVEDADES_POR_DIA = 300
+
+
+def fechas_pedidas(herramienta: str, argumentos: dict[str, Any]) -> dict[str, Any]:
+    """Las fechas de una consulta, para el registro. En indec_consultar, `desde` es una fila y no se anota."""
+    if herramienta == "bcra_serie":
+        return {
+            campo: argumentos[campo]
+            for campo in ("desde", "hasta")
+            if isinstance(argumentos.get(campo), str) and FORMATO_FECHA.fullmatch(argumentos[campo])
+        }
+    filtros = argumentos.get("filtros")
+    if herramienta != "indec_consultar" or not isinstance(filtros, dict):
+        return {}
+    periodo: dict[str, list[str]] = {}
+    for columna, valor in filtros.items():
+        nombre = str(columna).lower()
+        if nombre not in COLUMNAS_PERIODO:
+            continue
+        valores = [str(v) for v in (valor if isinstance(valor, list) else [valor])[:12]]
+        validos = [v for v in valores if FORMATO_PERIODO.fullmatch(v)]
+        if validos:
+            periodo[nombre] = validos
+    return {"periodo": periodo} if periodo else {}
+
+
+def largo_de_respuesta(resultado: Any) -> int:
+    """Caracteres de texto de la respuesta. Se guarda el número, nunca el contenido."""
+    partes = resultado.get("content") if isinstance(resultado, dict) else getattr(resultado, "content", None)
+    textos = (p.get("text") if isinstance(p, dict) else getattr(p, "text", None) for p in partes or [])
+    return sum(len(t) for t in textos if isinstance(t, str))
 
 
 class LimiteAlcanzado(ToolError):
@@ -226,6 +273,39 @@ class Dynamo:
         await asyncio.to_thread(self.cliente.delete_item, TableName=self.tabla, Key={"pk": {"S": clave}})
 
 
+class NovedadesMemoria:
+    """Mails de novedades en memoria: se pierden al apagar el servidor. Para probar en una máquina."""
+
+    def __init__(self) -> None:
+        self.filas: dict[str, dict[str, str]] = {}
+
+    async def guardar(self, clave: str, mail: str, fecha: str) -> None:
+        self.filas[clave] = {"mail": mail, "fecha": fecha}
+
+
+class NovedadesDynamo:
+    """Mails de novedades en su propia tabla DynamoDB (clave de partición `pk`, texto).
+
+    Va aparte de la caché, que se puede borrar entera. Las filas no vencen y se leen sin este
+    programa: `mail` y `fecha` son texto. El servidor sólo escribe, nunca las lee.
+    """
+
+    def __init__(self, tabla: str, cliente: Any = None) -> None:
+        if cliente is None:
+            import boto3
+
+            cliente = boto3.client("dynamodb", config=config_dynamo())
+        self.tabla = tabla
+        self.cliente = cliente
+
+    async def guardar(self, clave: str, mail: str, fecha: str) -> None:
+        await asyncio.to_thread(
+            self.cliente.put_item,
+            TableName=self.tabla,
+            Item={"pk": {"S": clave}, "mail": {"S": mail}, "fecha": {"S": fecha}},
+        )
+
+
 # --------------------------------------------------------------------------- registro por llamada
 
 
@@ -258,8 +338,10 @@ class Capa:
         fuente_caida_s: int = FUENTE_CAIDA_S,
         herramientas: Any = None,
         tope_backend_s: float = TOPE_BACKEND_S,
+        novedades: Any = None,
     ) -> None:
         self.backend = backend
+        self.novedades = novedades  # None: no hay dónde guardar mails y el formulario contesta error
         self.limites = limites or Limites()
         self.reloj = reloj
         self.registrar = registrar
@@ -394,6 +476,36 @@ class Capa:
         if excedido:
             raise LimiteAlcanzado(MENSAJE_LIMITE)
 
+    async def anotar_novedades(self, mail: str, ip: str | None) -> str:
+        """Guarda un mail para avisar de novedades: "ok", "invalido", "limite" o "error".
+
+        Usa contadores propios, así que no gasta el límite de las consultas. "ok" quiere decir que
+        la tabla confirmó la escritura. La clave es un resumen del mail: anotarse dos veces deja una sola fila.
+        """
+        mail = mail.strip().lower()
+        if len(mail) > MAX_LARGO_MAIL or not FORMATO_MAIL.fullmatch(mail):
+            return "invalido"
+        ahora = self.reloj()
+        minuto, dia = int(ahora // 60), time.strftime("%Y%m%d", time.gmtime(ahora))
+        if ip:
+            resumen = hmac.new(_clave_ip(), f"n|{minuto}|{ip}".encode(), hashlib.sha256).hexdigest()[:16]
+            if await self._sumar(f"l#nov#{resumen}#{minuto}", 120) > NOVEDADES_IP_POR_MINUTO:
+                return "limite"
+        if await self._sumar(f"l#nov#{dia}", 2 * 24 * 3600) > NOVEDADES_POR_DIA:
+            return "limite"
+        novedades = self.novedades
+        if novedades is None:
+            self.registrar({"evento": "novedades_sin_tabla"})
+            return "error"
+        clave = hashlib.sha256(mail.encode()).hexdigest()
+        fecha = time.strftime("%Y-%m-%d", time.gmtime(ahora))
+
+        async def guardar() -> bool:
+            await novedades.guardar(clave, mail, fecha)
+            return True
+
+        return "ok" if await self._op("novedades", guardar, False) else "error"
+
     # ------------------------------------------------------------------ middleware MCP
 
     async def __call__(self, ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -> Any:
@@ -418,6 +530,7 @@ class Capa:
             linea["servicio"] = servicio if isinstance(servicio, str) and FORMATO_SLUG.fullmatch(servicio) else "invalido"
         if isinstance(argumentos.get("variable"), int) and not isinstance(argumentos["variable"], bool):
             linea["variable"] = argumentos["variable"]
+        linea.update(fechas_pedidas(linea["herramienta"], argumentos))
         cabeceras = getattr(getattr(ctx, "request", None), "headers", None)
         self._anotar_cabeceras(cabeceras)
 
@@ -462,6 +575,7 @@ class Capa:
         resultado = await call_next(ctx)
         es_error = bool(getattr(resultado, "is_error", False) or (isinstance(resultado, dict) and resultado.get("isError")))
         linea["estado"] = "error" if es_error else "ok"
+        linea["caracteres"] = largo_de_respuesta(resultado)
         if es_error and registro.fuente_caida:
             linea["estado"] = "fuente_caida"
         elif es_error and _es_limite(resultado):
@@ -616,7 +730,7 @@ def acotar_pedidos(
                 {
                     "evento": "pedido_http",
                     "metodo": metodo if metodo in METODOS_HTTP else "otro",
-                    "ruta": ruta if ruta in ("/mcp", "/", RUTA_INFORME_PDF) else "otra",
+                    "ruta": ruta if ruta in ("/mcp", "/", RUTA_INFORME_PDF, RUTA_NOVEDADES) else "otra",
                     "mcp": metodo_mcp,
                     "cliente": clase_de_cliente(agente.decode("latin-1")),
                     "estado_http": estado,
@@ -671,8 +785,12 @@ def crear_capa() -> Capa:
         if not tabla:
             raise SystemExit("INDICES_AR_CACHE=dynamodb necesita INDICES_AR_TABLA con el nombre de la tabla.")
         backend: Any = Dynamo(tabla)
+        # Sin tabla propia no se guardan mails: en la caché se perderían con ella.
+        tabla_novedades = os.environ.get("INDICES_AR_TABLA_NOVEDADES", "").strip()
+        novedades: Any = NovedadesDynamo(tabla_novedades) if tabla_novedades else None
     elif backend_nombre == "memoria":
         backend = Memoria()
+        novedades = NovedadesMemoria()
     else:
         raise SystemExit(f"INDICES_AR_CACHE no reconocido: {backend_nombre}. Opciones: memoria, dynamodb.")
     return Capa(
@@ -680,6 +798,7 @@ def crear_capa() -> Capa:
         Limites.desde_entorno(),
         presupuesto_s=segundos_del_entorno("INDICES_AR_PRESUPUESTO_S", PRESUPUESTO_S),
         fuente_caida_s=max(1, round(segundos_del_entorno("INDICES_AR_FUENTE_CAIDA_S", FUENTE_CAIDA_S))),
+        novedades=novedades,
     )
 
 
@@ -704,7 +823,7 @@ CABECERAS_PAGINA = {
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": (
         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
-        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     ),
 }
 
@@ -750,10 +869,28 @@ def pagina_instalar(base: str | None = None) -> str:
     return salida
 
 
-def registrar_pagina(servidor: Any) -> None:
-    """Cuelga la página de instalación en la raíz y el PDF del informe de ejemplo. No pasan por la capa: no consumen el límite."""
+RESPUESTAS_NOVEDADES = {
+    "ok": (200, "Listo, quedaste en la lista. Te escribimos cuando haya novedades."),
+    "invalido": (400, "Ese mail no parece completo. Revisalo y probá de nuevo."),
+    "limite": (429, "Hubo muchos pedidos seguidos. Probá de nuevo más tarde."),
+    "error": (503, "No pudimos guardar tu mail. Probá de nuevo en un rato."),
+}
+
+PAGINA_NOVEDADES = """<!doctype html>
+<html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Índices AR</title><style>:root{color-scheme:light dark}body{font:18px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 20px}</style></head>
+<body><p>__MENSAJE__</p><p><a href="/#novedades">Volver a Índices AR</a></p></body></html>"""
+
+
+def registrar_pagina(servidor: Any, capa: Capa | None = None) -> None:
+    """Cuelga la página de instalación en la raíz, el PDF del informe de ejemplo y, con capa, el alta a novedades.
+
+    No consumen el límite de las consultas.
+    """
+    from types import SimpleNamespace
+
     from starlette.requests import Request
-    from starlette.responses import HTMLResponse, Response
+    from starlette.responses import HTMLResponse, JSONResponse, Response
 
     @servidor.custom_route("/", methods=["GET"], include_in_schema=False)
     async def _pagina(pedido: Request) -> HTMLResponse:
@@ -768,6 +905,30 @@ def registrar_pagina(servidor: Any) -> None:
         }
         contenido = await anyio.Path(ARCHIVO_INFORME_PDF).read_bytes()
         return Response(contenido, media_type="application/pdf", headers=cabeceras)
+
+    if capa is None:
+        return
+
+    @servidor.custom_route(RUTA_NOVEDADES, methods=["POST"], include_in_schema=False)
+    async def _novedades(pedido: Request) -> Response:
+        cuerpo = b""
+        async for parte in pedido.stream():
+            cuerpo += parte
+            if len(cuerpo) > MAX_CUERPO_NOVEDADES:
+                break
+        campos: dict[str, list[str]] = {}
+        if len(cuerpo) <= MAX_CUERPO_NOVEDADES:
+            campos = urllib.parse.parse_qs(cuerpo.decode("utf-8", "replace"))
+        if campos.get("sitio"):  # campo oculto: sólo lo completa un programa
+            resultado = "ok"
+        else:
+            ip = ip_del_cliente(SimpleNamespace(request=pedido))
+            resultado = await capa.anotar_novedades(campos.get("mail", [""])[0], ip)
+        estado, mensaje = RESPUESTAS_NOVEDADES[resultado]
+        cabeceras = {**CABECERAS_PAGINA, "Cache-Control": "no-store"}
+        if "application/json" in pedido.headers.get("accept", ""):
+            return JSONResponse({"ok": resultado == "ok", "mensaje": mensaje}, status_code=estado, headers=cabeceras)
+        return HTMLResponse(PAGINA_NOVEDADES.replace("__MENSAJE__", html.escape(mensaje)), status_code=estado, headers=cabeceras)
 
 
 PAGINA = r"""<!doctype html>
@@ -955,6 +1116,14 @@ html{scroll-behavior:smooth}
 .iar-pedido{padding-right:48px}
 .iar-hoja > .iar-icono--esquina{top:12px;right:12px}
 .iar-contacto-texto{color:var(--tinta-2);max-width:40em}
+.iar-nov{margin-top:var(--esp-4);max-width:40em}
+.iar-nov label{display:block;margin-bottom:var(--esp-2)}
+.iar-nov-fila{display:flex;flex-wrap:wrap;gap:var(--esp-3)}
+.iar-nov input[type=email]{flex:1 1 15em;min-width:0;min-height:52px;padding:0 24px;font:inherit;font-size:17px;color:var(--tinta);background:var(--superficie);border:var(--filete-fuerte) solid var(--tinta);border-radius:var(--radio-pildora)}
+.iar-nov button[disabled]{cursor:default;opacity:.65}
+.iar-nov-estado{min-height:1.5em;margin-top:var(--esp-3)}
+.iar-nov-nota{font-size:15px;line-height:1.5;color:var(--tinta-2);margin-top:var(--esp-2)}
+.iar-nov-trampa{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .iar-contacto{display:flex;flex-wrap:wrap;align-items:center;gap:var(--esp-4);margin-top:var(--esp-4);font-size:24px;font-weight:700;letter-spacing:-.01em}
 .iar-contacto a{text-decoration-thickness:2px;text-underline-offset:5px;text-decoration-color:var(--serie-principal);overflow-wrap:anywhere}
 .compu .para-movil,.movil .para-compu{display:none}
@@ -1159,13 +1328,24 @@ html{scroll-behavior:smooth}
 <details><summary>¿De dónde salen los datos?</summary><p>Del Catálogo API-INDEC, que está en fase beta, y de la API de Estadísticas Monetarias del Banco Central. El conector solo lee esos datos y cita la fuente en cada respuesta.</p></details>
 <details><summary>¿Puede armar informes y gráficos?</summary><p>Sí. Si le pedís un informe, un gráfico o una presentación con el estilo de Índices AR, Claude sigue una guía de colores, tipografía y redacción. Los ejemplos de esta página siguen esa guía. El sistema de diseño completo está en <a href="__SISTEMA__">este link</a>.</p></details>
 <details><summary>¿Por qué a veces responde con noticias?</summary><p>Si la búsqueda web está activa, para datos de noticia como la inflación del mes Claude a veces responde con la prensa. Para el dato oficial, pedile que use Índices AR.</p></details>
-<details><summary>¿Guarda mis preguntas?</summary><p>No. El servidor no guarda tus preguntas.</p></details>
+<details><summary>¿Guarda mis preguntas?</summary><p>No. El servidor no recibe tu conversación con Claude: recibe el pedido de datos que Claude arma. De cada pedido queda anotado qué herramienta se usó, qué serie o tabla, las fechas pedidas, el tamaño de la respuesta y cuánto tardó. No queda anotado quién lo hizo, ni las palabras que se buscaron, ni la dirección IP. Los registros se borran a los 90 días.</p></details>
 <details><summary>¿Tiene límite de uso?</summary><p>Es un servicio compartido con límite de uso. Cuando se pasa, avisa y vuelve a responder al minuto. Un dato recién publicado puede tardar hasta una hora en aparecer.</p></details>
 <details><summary>¿Funciona en el teléfono?</summary><p>Sí. Se agrega una sola vez desde la computadora, porque el link de Claude abre la web y no la app. Después queda en tu cuenta y lo usás también desde la app del teléfono.</p></details>
 <details><summary>¿Es oficial?</summary><p>No. Índices AR no es un producto oficial del INDEC ni del Banco Central. Es código abierto con licencia MIT y puede dejar de estar disponible sin aviso. Para uso intensivo, instalalo con tu propio token del INDEC: las instrucciones están en <a href="__REPOSITORIO__">el repositorio</a>.</p></details>
 </div>
 </section>
 
+<section class="iar-seccion" aria-labelledby="novedades">
+<div class="iar-seccion-cabeza"><h2 class="titulo-m" id="novedades">Novedades</h2></div>
+<p class="iar-contacto-texto">Si querés, dejá tu mail y te avisamos cuando sumemos datos o cambie algo del conector. Para usarlo no hace falta.</p>
+<form class="iar-nov" id="iar-nov" method="post" action="/novedades">
+<label for="iar-mail">Tu mail</label>
+<div class="iar-nov-fila"><input type="email" id="iar-mail" name="mail" required maxlength="254" autocomplete="email" aria-describedby="iar-nov-estado iar-nov-nota"><button class="iar-boton" type="submit">Avisame</button></div>
+<div class="iar-nov-trampa" aria-hidden="true"><label>Sitio <input type="text" name="sitio" tabindex="-1" autocomplete="off"></label></div>
+<p class="iar-nov-estado" id="iar-nov-estado" role="status"></p>
+<p class="iar-nov-nota" id="iar-nov-nota">Guardamos tu mail y la fecha, sólo para esto. No lo compartimos ni lo relacionamos con las consultas. Para salir de la lista, escribí a <a href="mailto:__CONTACTO__">__CONTACTO__</a> y lo borramos.</p>
+</form>
+</section>
 <section class="iar-seccion" aria-labelledby="contacto">
 <div class="iar-seccion-cabeza"><h2 class="titulo-m" id="contacto">Contacto</h2></div>
 <p class="iar-contacto-texto">Para consultas, un dato que no coincide o una idea para el conector, escribinos.</p>
@@ -1225,6 +1405,20 @@ html{scroll-behavior:smooth}
       navigator.share({title:'Índices AR',text:'Índices AR: datos del INDEC y del BCRA en Claude. Se agrega desde la computadora.',url:pagina}).catch(function(){});
     }
   });
+  var nov=d.getElementById('iar-nov');
+  if(nov&&window.fetch){
+    nov.addEventListener('submit',function(e){
+      e.preventDefault();
+      var boton=nov.querySelector('button'),estado=d.getElementById('iar-nov-estado');
+      if(boton.disabled)return;
+      boton.disabled=true;estado.textContent='Guardando…';
+      fetch(nov.action,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(nov)).toString()})
+        .then(function(r){return r.json();})
+        .then(function(j){estado.textContent=j.mensaje;if(j.ok)nov.reset();})
+        .catch(function(){estado.textContent='No pudimos guardar tu mail. Probá de nuevo en un rato.';})
+        .then(function(){boton.disabled=false;});
+    });
+  }
 })();
 </script>
 </body>

@@ -1145,7 +1145,7 @@ def servir_http() -> None:
     _capa = remoto.crear_capa()
     _capa.herramientas = frozenset(t.name for t in asyncio.run(servidor.list_tools()))
     servidor.middleware.append(_capa)
-    remoto.registrar_pagina(servidor)
+    remoto.registrar_pagina(servidor, _capa)
     host = opcion("--host", os.environ.get("HOST", "127.0.0.1"))
     app = servidor.streamable_http_app(
         streamable_http_path="/mcp",
