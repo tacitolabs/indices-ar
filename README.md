@@ -101,7 +101,10 @@ Con `--host 127.0.0.1` (el valor por defecto) el servidor sólo acepta pedidos d
 En la raíz (`/`) el servidor muestra una página de instalación. En la computadora tiene un botón «Agregalo a Claude», que abre Claude con el nombre y la dirección del conector ya cargados para confirmar. Muestra ejemplos de pedidos al lado de lo que devuelven, armados con el estilo de la guía de presentación; sus cifras son de diciembre de 2026 y no se actualizan solas. El informe de la portada se descarga en PDF desde `/informe-ipc-octubre-2026.pdf` (el archivo está en `guia/ejemplos/`). La sección «Conectalo a tu IA» trae los comandos para Claude Code, Codex y OpenCode. En el teléfono ofrece mandarse el link para hacerlo desde la computadora, porque el link de Claude abre la web y no la app. La página arma sus links con la dirección pública del servicio, que se indica con `INDICES_AR_URL_PUBLICA` (por ejemplo `https://tu-dominio`). No consume el límite de uso.
 
 La página tiene un formulario voluntario para recibir novedades (`POST /novedades`). Guarda el mail y la
-fecha en la misma tabla, con contadores propios; el mail no va a los registros ni se relaciona con las consultas.
+fecha en una tabla aparte de la caché, `INDICES_AR_TABLA_NOVEDADES` (clave de partición `pk`, texto), y el
+servidor sólo escribe en ella. Con la caché en DynamoDB y sin esa variable, el formulario avisa que no pudo
+guardar; con la caché en memoria, los mails también quedan en memoria y se pierden al apagar. El mail no va a
+los registros ni se relaciona con las consultas.
 
 ## Preguntas para probar
 

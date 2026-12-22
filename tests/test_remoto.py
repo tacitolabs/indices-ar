@@ -26,7 +26,9 @@ def capa(monkeypatch):
     """Activa la capa en memoria con un reloj controlable y deja el servidor como estaba al terminar."""
     reloj = Reloj()
     lineas: list[dict] = []
-    c = remoto.Capa(remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append)
+    c = remoto.Capa(
+        remoto.Memoria(reloj), remoto.Limites(), reloj=reloj, registrar=lineas.append, novedades=remoto.NovedadesMemoria()
+    )
     c.lineas = lineas
     c.reloj_fake = reloj
     c.herramientas = frozenset(t.name for t in asyncio.run(server.servidor.list_tools()))  # como en servir_http
@@ -704,7 +706,7 @@ def _novedades(capa, cuerpos, accept="application/json"):
 
 
 def _guardados(capa):
-    return [k for k in capa.backend._datos if k.startswith("n#")]
+    return list(capa.novedades.filas)
 
 
 def test_novedades_guarda_una_vez_y_no_registra_el_mail(capa):
@@ -713,7 +715,8 @@ def test_novedades_guarda_una_vez_y_no_registra_el_mail(capa):
     assert r[0].headers["cache-control"] == "no-store"
     claves = _guardados(capa)
     assert len(claves) == 1 and "ana" not in claves[0]
-    assert asyncio.run(capa.backend.leer(claves[0]))["mail"] == "ana@ejemplo.com"
+    assert capa.novedades.filas[claves[0]]["mail"] == "ana@ejemplo.com"
+    assert "ana@ejemplo.com" not in repr(capa.backend._datos)  # la caché es descartable
     assert "ejemplo.com" not in json.dumps(capa.lineas).lower()
 
 
@@ -738,7 +741,39 @@ def test_novedades_no_dice_ok_si_no_guardo(capa, monkeypatch):
     async def falla(*a, **k):
         raise RuntimeError("tabla caída")
 
-    monkeypatch.setattr(capa.backend, "guardar", falla)
+    monkeypatch.setattr(capa.novedades, "guardar", falla)
     r = _novedades(capa, ["mail=a%40b.com"], accept="text/html")[0]
     assert r.status_code == 503 and "No pudimos guardar" in r.text
     assert "b.com" not in json.dumps(capa.lineas)
+
+
+def test_novedades_en_dynamodb_va_a_su_tabla_y_no_vence():
+    pedidos = []
+
+    class Cliente:
+        def put_item(self, **k):
+            pedidos.append(k)
+
+    asyncio.run(remoto.NovedadesDynamo("t-nov", cliente=Cliente()).guardar("abc", "ana@ejemplo.com", "2026-12-22"))
+    assert pedidos == [
+        {"TableName": "t-nov", "Item": {"pk": {"S": "abc"}, "mail": {"S": "ana@ejemplo.com"}, "fecha": {"S": "2026-12-22"}}}
+    ]
+
+
+def test_crear_capa_no_guarda_mails_en_la_cache(monkeypatch):
+    monkeypatch.setattr(remoto, "Dynamo", lambda tabla: ("cache", tabla))
+    monkeypatch.setattr(remoto, "NovedadesDynamo", lambda tabla: ("novedades", tabla))
+    monkeypatch.setenv("INDICES_AR_CACHE", "dynamodb")
+    monkeypatch.setenv("INDICES_AR_TABLA", "t-cache")
+    monkeypatch.delenv("INDICES_AR_TABLA_NOVEDADES", raising=False)
+    assert remoto.crear_capa().novedades is None
+    monkeypatch.setenv("INDICES_AR_TABLA_NOVEDADES", "t-nov")
+    c = remoto.crear_capa()
+    assert (c.backend, c.novedades) == (("cache", "t-cache"), ("novedades", "t-nov"))
+
+
+def test_novedades_sin_tabla_da_503_y_lo_registra(capa):
+    capa.novedades = None
+    assert _novedades(capa, ["mail=a%40b.com"])[0].status_code == 503
+    assert any(x.get("evento") == "novedades_sin_tabla" for x in capa.lineas)
+    assert "b.com" not in json.dumps(capa.lineas) and "a@b.com" not in repr(capa.backend._datos)

@@ -97,7 +97,6 @@ RUTA_NOVEDADES = "/novedades"
 MAX_CUERPO_NOVEDADES = 2_000
 MAX_LARGO_MAIL = 254
 FORMATO_MAIL = re.compile(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
-TTL_NOVEDADES = 10 * 365 * 24 * 3600
 NOVEDADES_IP_POR_MINUTO = 5
 NOVEDADES_POR_DIA = 300
 
@@ -274,6 +273,39 @@ class Dynamo:
         await asyncio.to_thread(self.cliente.delete_item, TableName=self.tabla, Key={"pk": {"S": clave}})
 
 
+class NovedadesMemoria:
+    """Mails de novedades en memoria: se pierden al apagar el servidor. Para probar en una máquina."""
+
+    def __init__(self) -> None:
+        self.filas: dict[str, dict[str, str]] = {}
+
+    async def guardar(self, clave: str, mail: str, fecha: str) -> None:
+        self.filas[clave] = {"mail": mail, "fecha": fecha}
+
+
+class NovedadesDynamo:
+    """Mails de novedades en su propia tabla DynamoDB (clave de partición `pk`, texto).
+
+    Va aparte de la caché, que se puede borrar entera. Las filas no vencen y se leen sin este
+    programa: `mail` y `fecha` son texto. El servidor sólo escribe, nunca las lee.
+    """
+
+    def __init__(self, tabla: str, cliente: Any = None) -> None:
+        if cliente is None:
+            import boto3
+
+            cliente = boto3.client("dynamodb", config=config_dynamo())
+        self.tabla = tabla
+        self.cliente = cliente
+
+    async def guardar(self, clave: str, mail: str, fecha: str) -> None:
+        await asyncio.to_thread(
+            self.cliente.put_item,
+            TableName=self.tabla,
+            Item={"pk": {"S": clave}, "mail": {"S": mail}, "fecha": {"S": fecha}},
+        )
+
+
 # --------------------------------------------------------------------------- registro por llamada
 
 
@@ -306,8 +338,10 @@ class Capa:
         fuente_caida_s: int = FUENTE_CAIDA_S,
         herramientas: Any = None,
         tope_backend_s: float = TOPE_BACKEND_S,
+        novedades: Any = None,
     ) -> None:
         self.backend = backend
+        self.novedades = novedades  # None: no hay dónde guardar mails y el formulario contesta error
         self.limites = limites or Limites()
         self.reloj = reloj
         self.registrar = registrar
@@ -459,11 +493,15 @@ class Capa:
                 return "limite"
         if await self._sumar(f"l#nov#{dia}", 2 * 24 * 3600) > NOVEDADES_POR_DIA:
             return "limite"
-        clave = "n#" + hashlib.sha256(mail.encode()).hexdigest()
-        valor = {"mail": mail, "fecha": time.strftime("%Y-%m-%d", time.gmtime(ahora))}
+        novedades = self.novedades
+        if novedades is None:
+            self.registrar({"evento": "novedades_sin_tabla"})
+            return "error"
+        clave = hashlib.sha256(mail.encode()).hexdigest()
+        fecha = time.strftime("%Y-%m-%d", time.gmtime(ahora))
 
         async def guardar() -> bool:
-            await self.backend.guardar(clave, valor, TTL_NOVEDADES)
+            await novedades.guardar(clave, mail, fecha)
             return True
 
         return "ok" if await self._op("novedades", guardar, False) else "error"
@@ -747,8 +785,12 @@ def crear_capa() -> Capa:
         if not tabla:
             raise SystemExit("INDICES_AR_CACHE=dynamodb necesita INDICES_AR_TABLA con el nombre de la tabla.")
         backend: Any = Dynamo(tabla)
+        # Sin tabla propia no se guardan mails: en la caché se perderían con ella.
+        tabla_novedades = os.environ.get("INDICES_AR_TABLA_NOVEDADES", "").strip()
+        novedades: Any = NovedadesDynamo(tabla_novedades) if tabla_novedades else None
     elif backend_nombre == "memoria":
         backend = Memoria()
+        novedades = NovedadesMemoria()
     else:
         raise SystemExit(f"INDICES_AR_CACHE no reconocido: {backend_nombre}. Opciones: memoria, dynamodb.")
     return Capa(
@@ -756,6 +798,7 @@ def crear_capa() -> Capa:
         Limites.desde_entorno(),
         presupuesto_s=segundos_del_entorno("INDICES_AR_PRESUPUESTO_S", PRESUPUESTO_S),
         fuente_caida_s=max(1, round(segundos_del_entorno("INDICES_AR_FUENTE_CAIDA_S", FUENTE_CAIDA_S))),
+        novedades=novedades,
     )
 
 
