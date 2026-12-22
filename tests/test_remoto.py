@@ -406,3 +406,179 @@ def test_get_del_stream_sse_contesta_405_y_lo_demas_pasa():
     asyncio.run(pedir("POST", "/mcp"))
     asyncio.run(pedir("GET", "/otra"))
     assert llegaron == [("POST", "/mcp"), ("GET", "/otra")]
+
+
+# --------------------------------------------------------------------------- pedidos HTTP: tope y registro
+
+
+def _pedir(app, *, tope=0.1, cuerpo=b"", partes=None, metodo="POST", ruta="/mcp", agente=b"Claude-User/1.0"):
+    """Un pedido a `acotar_pedidos(app)`. Devuelve (mensajes enviados, líneas registradas)."""
+    enviados, lineas = [], []
+    cola = list(partes if partes is not None else [{"type": "http.request", "body": cuerpo, "more_body": False}])
+
+    async def receive():
+        if cola:
+            return cola.pop(0)
+        await asyncio.sleep(3600)
+
+    async def send(mensaje):
+        enviados.append(mensaje)
+
+    cabeceras = [(b"user-agent", agente)] if agente else []
+    scope = {"type": "http", "method": metodo, "path": ruta, "headers": cabeceras}
+
+    async def correr():
+        await asyncio.wait_for(remoto.acotar_pedidos(app, tope, lineas.append)(scope, receive, send), 5)
+
+    asyncio.run(correr())
+    return enviados, lineas
+
+
+async def _responde_ok(scope, receive, send):
+    while (await receive()).get("more_body"):
+        pass
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b"{}"})
+
+
+def test_el_servidor_no_ofrece_suscripciones_y_contesta_enseguida():
+    """Sin `subscriptions=False` este pedido no termina nunca: es el que agotaba las ejecuciones de la función."""
+    import httpx2
+
+    version = "2026-07-28"
+
+    def pedido(metodo, **extra):
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": version,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        return {
+            "headers": {
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": version,
+                "Mcp-Method": metodo,
+            },
+            "json": {"jsonrpc": "2.0", "id": 1, "method": metodo, "params": {"_meta": meta, **extra}},
+        }
+
+    async def correr():
+        app = server.servidor.streamable_http_app(streamable_http_path="/mcp", stateless_http=True, json_response=True)
+        async with app.router.lifespan_context(app):
+            transporte = httpx2.ASGITransport(app=app)
+            async with httpx2.AsyncClient(transport=transporte, base_url="http://127.0.0.1:8000") as c:
+                escucha = await asyncio.wait_for(
+                    c.post("/mcp", **pedido("subscriptions/listen", notifications={"toolsListChanged": True})), 5
+                )
+                return escucha, await c.post("/mcp", **pedido("server/discover"))
+
+    escucha, descubre = asyncio.run(correr())
+    assert escucha.json()["error"]["code"] == -32601
+    assert descubre.status_code == 200
+    capacidades = descubre.json()["result"]["capabilities"]
+    assert "tools" in capacidades
+    assert '"listChanged":true' not in json.dumps(capacidades, separators=(",", ":"))
+    assert '"subscribe":true' not in json.dumps(capacidades, separators=(",", ":"))
+
+
+def test_servir_http_pone_el_tope_a_la_app(monkeypatch):
+    import uvicorn
+
+    vista = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: vista.update(app=app))
+    monkeypatch.setattr(remoto, "acotar_pedidos", lambda app: ("acotada", app))
+    monkeypatch.setattr(server.sys, "argv", ["server.py", "--http"])
+    middleware = list(server.servidor.middleware)
+    rutas = list(server.servidor._custom_starlette_routes)
+    capa_previa = server._capa
+    try:
+        server.servir_http()
+    finally:
+        server.servidor.middleware[:] = middleware
+        server.servidor._custom_starlette_routes[:] = rutas
+        server._capa = capa_previa
+    assert vista["app"][0] == "acotada"
+
+
+def test_tope_corta_con_504_lo_que_no_contesta():
+    async def cuelga(scope, receive, send):
+        await receive()
+        await asyncio.sleep(3600)
+
+    cuerpo = json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}).encode()
+    enviados, lineas = _pedir(cuelga, cuerpo=cuerpo)
+    assert enviados[0]["status"] == 504
+    assert json.loads(enviados[1]["body"])["id"] == 7
+    assert (lineas[0]["resultado"], lineas[0]["estado_http"], lineas[0]["mcp"]) == ("cortado", 504, "tools/list")
+
+
+def test_tope_cierra_una_respuesta_que_quedo_abierta():
+    async def abierta(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b": ping\n\n", "more_body": True})
+        await asyncio.sleep(3600)
+
+    enviados, lineas = _pedir(abierta)
+    assert [m["type"] for m in enviados].count("http.response.start") == 1
+    assert enviados[-1] == {"type": "http.response.body", "body": b"", "more_body": False}
+    assert lineas[0]["resultado"] == "cortado"
+
+
+def test_tope_corta_un_cuerpo_que_no_termina_de_llegar():
+    enviados, lineas = _pedir(_responde_ok, partes=[{"type": "http.request", "body": b"{", "more_body": True}])
+    assert enviados[0]["status"] == 504
+    assert (lineas[0]["mcp"], lineas[0]["resultado"]) == ("incompleto", "cortado")
+
+
+def test_una_excepcion_se_registra_y_sigue_su_camino():
+    async def rota(scope, receive, send):
+        raise ValueError("x")
+
+    lineas = []
+    app = remoto.acotar_pedidos(rota, 1, lineas.append)
+    with pytest.raises(ValueError):
+        asyncio.run(app({"type": "http", "method": "GET", "path": "/", "headers": []}, None, None))
+    assert lineas[0]["resultado"] == "error"
+
+
+def test_pedido_http_no_guarda_nada_de_quien_consulta():
+    secreto = "dato-privado-de-la-persona"
+    cuerpo = json.dumps({"jsonrpc": "2.0", "id": secreto, "method": secreto, "params": {"q": secreto}}).encode()
+    enviados, lineas = _pedir(
+        _responde_ok, cuerpo=cuerpo, metodo=secreto, ruta=f"/{secreto}", agente=f"Mozilla/5.0 {secreto}".encode()
+    )
+    assert enviados[0]["status"] == 200
+    assert secreto not in json.dumps(lineas)
+    linea = lineas[0]
+    assert linea.pop("ms") >= 0
+    assert linea == {
+        "evento": "pedido_http", "metodo": "otro", "ruta": "otra", "mcp": "desconocido",
+        "cliente": "navegador", "estado_http": 200, "resultado": "ok",
+    }
+
+
+@pytest.mark.parametrize(
+    ("cuerpo", "esperado"),
+    [
+        (b"", "-"), (b"{roto", "ilegible"), (b"[]", "lote"), (b"3", "ilegible"), (b"[" * 5000, "ilegible"),
+        (b'{"id":1,"result":{}}', "respuesta"), (b'{"method":["a"]}', "desconocido"),
+        (b'{"method":"tools/call"}', "tools/call"), (b" " * (remoto.CUERPO_MAXIMO_A_LEER + 1), "muy_largo"),
+    ],
+)
+def test_metodo_mcp_registrado(cuerpo, esperado):
+    assert _pedir(_responde_ok, cuerpo=cuerpo)[1][0]["mcp"] == esperado
+
+
+@pytest.mark.parametrize(
+    ("agente", "clase"),
+    [
+        ("", "sin_dato"), ("Claude-User", "claude"), ("claude-code/2.1", "claude"),
+        ("Mozilla/5.0 (compatible; ClaudeBot/1.0)", "bot"), ("Mozilla/5.0 (compatible; Googlebot/2.1)", "bot"),
+        ("Mozilla/5.0 (Macintosh)", "navegador"), ("python-httpx/0.28", "programa"), ("raro", "otro"),
+    ],
+)
+def test_clase_de_cliente(agente, clase):
+    assert remoto.clase_de_cliente(agente) == clase
+
+
+def test_el_tope_queda_entre_el_presupuesto_y_el_limite_de_la_funcion():
+    assert remoto.PRESUPUESTO_S < remoto.TOPE_PEDIDO_S < 60
