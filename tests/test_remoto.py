@@ -379,6 +379,28 @@ def test_el_informe_de_ejemplo_se_descarga_en_pdf():
     assert respuesta.body.startswith(b"%PDF-")
 
 
+def test_la_vista_previa_del_link_apunta_a_una_imagen_que_se_sirve(monkeypatch):
+    from mcp.server.mcpserver import MCPServer
+
+    monkeypatch.setenv("INDICES_AR_URL_PUBLICA", "https://datos.ejemplo.ar")
+    pagina = remoto.pagina_instalar()
+    assert '<meta property="og:image" content="https://datos.ejemplo.ar/vista-previa.png">' in pagina
+    assert "__URL_VISTA_PREVIA__" not in pagina
+
+    nuevo = MCPServer("prueba")
+    remoto.registrar_pagina(nuevo)
+    (ruta,) = [r for r in nuevo._custom_starlette_routes if r.path == remoto.RUTA_VISTA_PREVIA]
+    assert "GET" in ruta.methods and "POST" not in ruta.methods
+    respuesta = asyncio.run(ruta.endpoint(None))
+    assert respuesta.status_code == 200
+    assert respuesta.headers["content-type"] == "image/png"
+    assert respuesta.body.startswith(b"\x89PNG")
+    # Ancho y alto del encabezado del PNG: los mismos que declara la página.
+    ancho, alto = (int.from_bytes(respuesta.body[i : i + 4], "big") for i in (16, 20))
+    assert f'<meta property="og:image:width" content="{ancho}">' in pagina
+    assert f'<meta property="og:image:height" content="{alto}">' in pagina
+
+
 # --------------------------------------------------------------------------- transporte
 
 

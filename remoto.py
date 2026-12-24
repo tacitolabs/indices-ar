@@ -730,7 +730,7 @@ def acotar_pedidos(
                 {
                     "evento": "pedido_http",
                     "metodo": metodo if metodo in METODOS_HTTP else "otro",
-                    "ruta": ruta if ruta in ("/mcp", "/", RUTA_INFORME_PDF, RUTA_NOVEDADES) else "otra",
+                    "ruta": ruta if ruta in ("/mcp", "/", RUTA_INFORME_PDF, RUTA_VISTA_PREVIA, RUTA_NOVEDADES) else "otra",
                     "mcp": metodo_mcp,
                     "cliente": clase_de_cliente(agente.decode("latin-1")),
                     "estado_http": estado,
@@ -816,6 +816,9 @@ CONTACTO = "indices@tacitolabs.com"
 # que el paquete del Lambda ya lleva entera.
 RUTA_INFORME_PDF = "/informe-ipc-octubre-2026.pdf"
 ARCHIVO_INFORME_PDF = Path(__file__).with_name("guia") / "ejemplos" / "informe-ipc-octubre-2026.pdf"
+# La imagen que muestran LinkedIn, WhatsApp y otros al pegar el link (og:image), de 1200 x 630.
+RUTA_VISTA_PREVIA = "/vista-previa.png"
+ARCHIVO_VISTA_PREVIA = Path(__file__).with_name("guia") / "imagenes" / "vista-previa.png"
 
 CABECERAS_PAGINA = {
     "Cache-Control": "public, max-age=300",
@@ -852,6 +855,7 @@ def pagina_instalar(base: str | None = None) -> str:
     )
     valores = {
         "__URL_PAGINA__": url_pagina,
+        "__URL_VISTA_PREVIA__": f"{base}{RUTA_VISTA_PREVIA}",
         "__URL_MCP__": url_mcp,
         "__ENLACE__": enlace_de_instalacion(url_mcp),
         "__CORREO__": correo,
@@ -883,7 +887,7 @@ PAGINA_NOVEDADES = """<!doctype html>
 
 
 def registrar_pagina(servidor: Any, capa: Capa | None = None) -> None:
-    """Cuelga la página de instalación en la raíz, el PDF del informe de ejemplo y, con capa, el alta a novedades.
+    """Cuelga la página de instalación en la raíz, el PDF del informe de ejemplo, la imagen de vista previa y, con capa, el alta a novedades.
 
     No consumen el límite de las consultas.
     """
@@ -905,6 +909,12 @@ def registrar_pagina(servidor: Any, capa: Capa | None = None) -> None:
         }
         contenido = await anyio.Path(ARCHIVO_INFORME_PDF).read_bytes()
         return Response(contenido, media_type="application/pdf", headers=cabeceras)
+
+    @servidor.custom_route(RUTA_VISTA_PREVIA, methods=["GET"], include_in_schema=False)
+    async def _vista_previa(pedido: Request) -> Response:
+        cabeceras = {"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"}
+        contenido = await anyio.Path(ARCHIVO_VISTA_PREVIA).read_bytes()
+        return Response(contenido, media_type="image/png", headers=cabeceras)
 
     if capa is None:
         return
@@ -944,6 +954,12 @@ PAGINA = r"""<!doctype html>
 <meta property="og:url" content="__URL_PAGINA__">
 <meta property="og:title" content="Índices AR">
 <meta property="og:description" content="Consultá los datos del INDEC y del BCRA desde Claude.">
+<meta property="og:image" content="__URL_VISTA_PREVIA__">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Índices AR: los datos del INDEC y del Banco Central en Claude">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23c93a17'/%3E%3Crect x='6.5' y='6.5' width='3' height='7' fill='%23f7f7f7'/%3E%3Cpath d='M6.6 5.1 10.4 2.3' stroke='%23f7f7f7' stroke-width='1.9'/%3E%3C/svg%3E">
 <style>
 /* Sistema de diseño de Índices AR: tokens y componentes de la página de instalación.
